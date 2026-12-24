@@ -1,6 +1,6 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=2';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=2';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=3';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
 
 let C = null;
 
@@ -24,7 +24,8 @@ async function connect() {
     msg(m, at) { if (C === c && c.link === link) receive(m, at); }
   });
 }
-// Neu verbinden, wenn nötig und der letzte Versuch mindestens "wait" ms her ist
+// Ganz neu verbinden, wenn nötig und der letzte Versuch mindestens "wait" ms her ist.
+// Einzelne Server verbinden sich in openLink von selbst neu, laufende Versuche brauchen Zeit.
 function retry(wait) {
   if (!C || !C.joined || linked() || now() - C.tried < wait) return;
   if (C.st.s === 'free') C.sent = 0; // Druck kam evtl. nicht an: nochmal erlauben
@@ -92,8 +93,8 @@ function quit(msg) {
 // Knöpfe und Takt, wird einmal von main.js aufgerufen
 export function initBuzzer() {
   // Sofort nach Bildschirmsperre oder Netzwechsel, nicht erst beim nächsten Takt
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(1000); });
-  addEventListener('online', () => retry(1000));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(4000); });
+  addEventListener('online', () => retry(4000));
   // pointerdown statt click: zählt beim Berühren, nicht erst beim Loslassen
   $('buzz').addEventListener('pointerdown', e => { e.preventDefault(); press(); });
   $('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
@@ -105,8 +106,9 @@ export function initBuzzer() {
       drawPlay();
       // Kam der Druck nicht an? Mit der ursprünglichen Zeit nochmal senden
       if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent});
-      retry(6000);
-    } else if (now() - C.tried > 12000) {
+      if (!linked()) hello(); // Leitung steht evtl. schon wieder: beim Host zurückmelden
+      retry(PATIENCE);
+    } else if (noGame(C.link) || now() - C.tried > PATIENCE + 2000) {
       quit(C.link && C.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
     } else hello();
   }, 1000);

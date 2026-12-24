@@ -1,7 +1,7 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=2';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=2';
-import {drawBoard} from './quiz.js?v=2';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=3';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
+import {drawBoard} from './quiz.js?v=3';
 
 let V = null;
 
@@ -96,13 +96,13 @@ export function initAnzeige() {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
   };
   const retry = wait => { if (V && !$('view').hidden && !linked() && now() - V.tried > wait) connect(); };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(1000); });
-  addEventListener('online', () => retry(1000));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(4000); });
+  addEventListener('online', () => retry(4000));
   setInterval(() => {
     if (!V) return;
     toHost({t: 'watch'}); // Lebenszeichen, der Host schickt dann den Stand
     if ($('view').hidden) {
-      if (now() - V.tried > 12000) quit(V.link && V.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
-    } else if (!linked()) { $('viewMsg').textContent = 'Verbindung weg, verbinde neu …'; retry(6000); }
+      if (noGame(V.link) || now() - V.tried > PATIENCE + 2000) quit(V.link && V.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
+    } else if (!linked()) { $('viewMsg').textContent = 'Verbindung weg, verbinde neu …'; retry(PATIENCE); }
   }, 2000);
 }

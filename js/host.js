@@ -1,7 +1,7 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=2';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=2';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled} from './quiz.js?v=2';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=3';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled} from './quiz.js?v=3';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 let H = null, audio = null;
@@ -80,7 +80,8 @@ function hostReceive(m, at) {
     if (!p.conn || p.conn.id !== m.f) {
       const conn = {id: m.f};
       Object.assign(p, {name, conn, rtt: Infinity, offset: 0});
-      for (let i = 0; i < 5; i++) setTimeout(() => { if (p.conn === conn) send(conn, {t: 'ping', h: now()}); }, i * 150);
+      // Uhrenabgleich: viele kurze Messungen gleich nach dem Beitritt
+      for (let i = 0; i < 20; i++) setTimeout(() => { if (p.conn === conn) send(conn, {t: 'ping', h: now()}); }, i * 150);
       saveHost();
     }
     render();
@@ -99,8 +100,7 @@ function hostReceive(m, at) {
   }
   if (m.t === 'buzz' && isOpen() && m.k === H.key && !H.out.includes(p)) {
     if ([...H.order, ...H.pending].some(b => b.p === p)) return;
-    const est = p.rtt < Infinity && Number.isFinite(m.c) ? m.c + p.offset : at;
-    H.pending.push({p, time: Math.min(at, Math.max(at - 1000, est))});
+    H.pending.push({p, at, c: m.c, time: at});
     if (!H.timer) H.timer = setTimeout(settle, SETTLE);
   }
 }
@@ -109,6 +109,8 @@ const current = () => H.order[0];
 const isOpen = () => H.open && (!H.quiz || H.quiz.phase === 'question');
 function settle() {
   H.timer = 0;
+  // Druckzeit erst jetzt umrechnen, dann zählen auch die neuesten Messungen des Uhrenabgleichs
+  for (const b of H.pending) if (b.p.rtt < Infinity && Number.isFinite(b.c)) b.time = Math.min(b.at, Math.max(b.at - 1000, b.c + b.p.offset));
   // Wer schon dran ist, bleibt stehen; dahinter wird nach Druckzeit sortiert.
   const cur = current(), fixed = cur ? 1 : 0;
   const rest = [...H.order.slice(fixed), ...H.pending].sort((a, b) => a.time - b.time);
@@ -269,7 +271,7 @@ export function initHost() {
   document.addEventListener('click', () => { if (H) unlockAudio(); });
   setInterval(() => {
     if (!H) return;
-    if (H.link && H.link.up && now() - H.echo > DEAD) return openHost(); // Leitung hängt, z. B. nach Bildschirmsperre
+    if (H.link && H.link.up && now() - H.echo > PATIENCE) return openHost(); // Leitung hängt, z. B. nach Bildschirmsperre
     let changed = false;
     for (const p of H.players.values()) if (p.conn && now() - p.seen > DEAD) { p.conn = null; changed = true; }
     for (const [id, seen] of H.views) if (now() - seen > DEAD) H.views.delete(id);
