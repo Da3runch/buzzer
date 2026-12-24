@@ -24,7 +24,7 @@ button.link{width:auto;min-height:44px;border:0;background:none;text-decoration:
 button:disabled{opacity:.35;cursor:default}
 :focus-visible{outline:3px solid #0a56d0;outline-offset:2px}
 input{background:#fff}
-#code{text-transform:uppercase;letter-spacing:.2em;font-weight:800}
+#code{text-transform:uppercase;letter-spacing:.1em;font-weight:800}
 label{font-weight:700;display:grid;gap:4px}
 form,.card{display:grid;gap:12px}
 .card{background:var(--card);border-radius:16px;padding:16px}
@@ -34,7 +34,7 @@ form,.card{display:grid;gap:12px}
 .hero{display:block;width:min(56vw,240px);margin:12px auto}
 /* Host */
 #qr svg{display:block;width:min(100%,230px);height:auto;margin:auto}
-.big{font-size:52px;font-weight:900;letter-spacing:.12em;text-align:center;line-height:1.1}
+.big{font-size:clamp(24px,8.4vw,42px);font-weight:900;letter-spacing:.04em;white-space:nowrap;text-align:center;line-height:1.1}
 #stage{min-height:190px;display:grid;place-content:center;text-align:center;background:var(--card);border-radius:16px;padding:16px}
 #stage.hit{background:var(--red);color:#fff}
 #first{font-size:clamp(34px,12vw,64px);font-weight:900;line-height:1.05;overflow-wrap:anywhere}
@@ -67,7 +67,7 @@ body.turn{background:var(--green)}
   <svg class="hero" viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="116" rx="96" ry="32" fill="#17130a"/><path d="M28 78v28c0 34 144 34 144 0V78z" fill="#8f0b03"/><ellipse cx="100" cy="76" rx="72" ry="52" fill="#e3170a"/><ellipse cx="76" cy="50" rx="26" ry="12" fill="#ff8b78" transform="rotate(-18 76 50)"/></svg>
   <form id="joinForm" class="card">
     <h2>Mitspielen</h2>
-    <label>Code<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+    <label>Code<input id="code" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
     <label>Dein Name<input id="name" maxlength="20" autocomplete="nickname" required></label>
     <button class="main" id="joinBtn">Beitreten</button>
   </form>
@@ -100,24 +100,80 @@ body.turn{background:var(--green)}
   <div id="pad"><button id="buzz" disabled>BUZZ</button></div>
 </main>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
-const PREFIX = 'buzzer-runde-v1-';           // Präfix beim Vermittlungsdienst
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';  // ohne I und O (Verwechslung mit 1 und 0)
-const SETTLE = 250;                          // ms warten, bis die Reihenfolge feststeht
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt'; // öffentlicher Vermittlungsserver, sieht nur Verschlüsseltes
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // 32 Zeichen, ohne I, O, 0 und 1 (Verwechslung)
+const CODE = /^[A-HJ-NP-Z2-9]{10}$/;                 // 10 Zeichen = 50 Bit
+const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 const DEAD = 8000;                           // ms ohne Lebenszeichen = getrennt
 const now = () => performance.now();
-const rnd = (n, set) => Array.from({length: n}, () => set[Math.floor(Math.random() * set.length)]).join('');
+const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETTERS[b & 31]).join('');
 const store = {
   get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); } catch {} }
 };
 const show = id => { for (const m of ['home', 'host', 'play']) $(m).hidden = m !== id; };
-const send = (conn, msg) => { try { if (conn && conn.open) conn.send(msg); } catch {} };
+
+/* ---------- Verschlüsselte Verbindung ----------
+   Aus dem Spielcode entstehen der Kanalname und der Schlüssel (PBKDF2, AES-GCM).
+   Der Code selbst wird nie gesendet. */
+const enc = new TextEncoder(), dec = new TextDecoder(), keyCache = {};
+const secrets = code => keyCache[code] = keyCache[code] || (async () => {
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    {name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('buzzer-runde-v2'), iterations: 300000}, base, 512));
+  return {
+    topic: 'bz2/' + Array.from(bits.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '/',
+    key: await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt', 'decrypt'])
+  };
+})();
+// Fortlaufende Nummer, auch über Neuladen hinweg: alte Nachrichten lassen sich nicht erneut einspielen
+let lastStamp = 0;
+const stamp = () => lastStamp = Math.max(lastStamp + 1, Date.now());
+
+function openLink({topic, key}, subs, on) {
+  const client = mqtt.connect(BROKER, {clientId: 'bz' + rnd(18), clean: true, keepalive: 15, reconnectPeriod: 1000,
+    connectTimeout: 8000, resubscribe: false, queueQoSZero: false});
+  let out = Promise.resolve(), inn = Promise.resolve(), closed = false;
+  const link = {
+    up: false,
+    send(sub, msg) {
+      if (!link.up || closed) return;
+      const plain = enc.encode(JSON.stringify({...msg, n: stamp()})), to = topic + sub;
+      out = out.then(async () => {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const box = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: enc.encode(to)}, key, plain));
+        const data = new Uint8Array(12 + box.length);
+        data.set(iv); data.set(box, 12);
+        client.publish(to, data);
+      }).catch(() => {});
+    },
+    close() { closed = true; link.up = false; out.then(() => setTimeout(() => client.end(true), 300)); }
+  };
+  client.on('connect', () => client.subscribe(subs.map(x => topic + x), err => {
+    if (closed || err) return;
+    link.up = true; on.up();
+  }));
+  client.on('close', () => { if (!closed && link.up) { link.up = false; on.down(); } });
+  client.on('error', () => {});
+  client.on('message', (to, data) => {
+    const at = now(); // Ankunft vor dem Entschlüsseln festhalten
+    inn = inn.then(async () => {
+      let m;
+      try {
+        m = JSON.parse(dec.decode(await crypto.subtle.decrypt(
+          {name: 'AES-GCM', iv: data.slice(0, 12), additionalData: enc.encode(to)}, key, data.slice(12))));
+      } catch { return; } // fremd oder verfälscht
+      if (!closed && m && typeof m === 'object' && Number.isFinite(m.n)) on.msg(m, at);
+    }).catch(e => console.error(e));
+  });
+  return link;
+}
 
 // Bildschirm anlassen (nur über HTTPS verfügbar)
 let awake = false;
@@ -147,7 +203,7 @@ document.addEventListener('click', () => { if (H) unlockAudio(); });
 
 function startHost(saved) {
   H = {
-    code: saved ? saved.code : rnd(4, LETTERS), resumed: !!saved, round: saved ? saved.round : 1,
+    code: saved ? saved.code : rnd(10), link: null, echo: 0, round: saved ? saved.round : 1,
     players: new Map((saved ? saved.players : []).map(p => [p.id, {...p, conn: null, seen: 0, rtt: Infinity, offset: 0}])),
     key: saved ? saved.key + 1 : 1,  // zählt jede Freigabe der Buzzer
     open: saved ? saved.open : false, // ist die Frage freigegeben?
@@ -159,67 +215,68 @@ function startHost(saved) {
   show('host'); drawInvite(); openHost(); render();
 }
 function saveHost() {
-  store.set('host', {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id), players: [...H.players.values()].map(({id, name, score}) => ({id, name, score}))});
+  store.set('host2', {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id), players: [...H.players.values()].map(({id, name, score}) => ({id, name, score}))});
 }
 function drawInvite() {
-  $('hostCode').textContent = H.code;
+  $('hostCode').textContent = H.code.slice(0, 5) + '-' + H.code.slice(5);
   const q = qrcode(0, 'M');
   q.addData(location.href.split('#')[0] + '#' + H.code); q.make();
   $('qr').innerHTML = q.createSvgTag({cellSize: 6, margin: 12, scalable: true});
 }
-function openHost() {
-  const h = H, peer = h.peer = new Peer(PREFIX + h.code);
+const send = (conn, msg) => { if (conn && H && H.link) H.link.send('c/' + conn.id, msg); };
+const sendAll = msg => { if (H && H.link) H.link.send('all', msg); };
+async function openHost() {
+  const h = H;
   $('hostMsg').textContent = 'Verbinde …';
-  peer.on('open', () => { $('hostMsg').textContent = ''; h.resumed = true; saveHost(); });
-  peer.on('connection', conn => { if (H === h) accept(conn); });
-  peer.on('disconnected', () => {
-    if (H !== h || h.peer !== peer || peer.destroyed) return;
-    $('hostMsg').textContent = 'Keine Verbindung zum Vermittlungsdienst. Neue Mitspieler können gerade nicht beitreten.';
-    setTimeout(() => { if (H === h && h.peer === peer && peer.disconnected && !peer.destroyed) peer.reconnect(); }, 2000);
-  });
-  peer.on('error', e => {
-    if (H !== h || h.peer !== peer) return;
-    if (e.type === 'unavailable-id' && !h.resumed) { h.code = rnd(4, LETTERS); drawInvite(); }
-    if (peer.destroyed || e.type === 'unavailable-id') {
-      peer.destroy();
-      $('hostMsg').textContent = 'Verbindung wird wiederhergestellt …';
-      setTimeout(() => { if (H === h && h.peer === peer) openHost(); }, 2500);
-    }
+  const sec = await secrets(h.code);
+  if (H !== h) return;
+  if (h.link) h.link.close();
+  h.echo = now();
+  const link = h.link = openLink(sec, ['h', 'all'], {
+    up() { if (H === h && h.link === link) { h.echo = now(); $('hostMsg').textContent = ''; saveHost(); sendAll({t: 'hello'}); } },
+    down() { if (H === h && h.link === link) $('hostMsg').textContent = 'Verbindung weg, verbinde neu …'; },
+    msg(m, at) { if (H === h && h.link === link) hostReceive(m, at); }
   });
 }
-function accept(conn) {
-  let p = null;
-  conn.on('data', m => {
-    if (!H || !m || typeof m !== 'object') return;
-    if (m.t === 'join' && !p) {
-      const id = String(m.id).slice(0, 40), name = String(m.name).trim().slice(0, 20) || 'Ohne Namen';
-      // Bekanntes Gerät oder getrennter Spieler gleichen Namens: Punkte behalten
-      p = H.players.get(id) || [...H.players.values()].find(x => !x.conn && x.name.toLowerCase() === name.toLowerCase());
-      if (!p) { p = {id, name, score: 0}; H.players.set(id, p); }
-      const old = p.conn;
-      Object.assign(p, {name, conn, seen: now(), rtt: Infinity, offset: 0});
-      if (old && old !== conn) old.close();
-      for (let i = 0; i < 5; i++) setTimeout(() => send(conn, {t: 'ping', h: now()}), i * 150);
-      saveHost(); render();
-      return;
+function hostReceive(m, at) {
+  if (m.t === 'ping' || m.t === 'hello') { H.echo = at; return; } // eigenes Echo: Leitung steht
+  if (typeof m.f !== 'string') return;
+  if (m.t === 'join') {
+    const id = String(m.id).slice(0, 40), name = String(m.name).trim().slice(0, 20) || 'Ohne Namen';
+    let p = H.players.get(id);
+    if (p && m.n <= p.n) return;
+    if (!p) {
+      // Getrennter Spieler gleichen Namens: Punkte behalten, neues Gerät übernehmen
+      p = [...H.players.values()].find(x => !x.conn && x.name.toLowerCase() === name.toLowerCase()) || {score: 0};
+      H.players.delete(p.id); p.id = id; H.players.set(id, p);
     }
-    if (!p || p.conn !== conn) return;
-    p.seen = now();
-    if (m.t === 'pong' && Number.isFinite(m.h) && Number.isFinite(m.c)) {
-      // Uhrenabgleich: die Messung mit der kürzesten Laufzeit ist die genaueste
-      const rtt = now() - m.h, offset = m.h + rtt / 2 - m.c;
-      if (rtt >= 0 && (rtt <= p.rtt || Math.abs(offset - p.offset) > (rtt + p.rtt) / 2 + 5)) { p.rtt = rtt; p.offset = offset; }
-      else p.rtt += .5; // alte Messungen langsam entwerten
+    p.n = m.n; p.seen = at;
+    if (!p.conn || p.conn.id !== m.f) {
+      const conn = {id: m.f};
+      Object.assign(p, {name, conn, rtt: Infinity, offset: 0});
+      for (let i = 0; i < 5; i++) setTimeout(() => { if (p.conn === conn) send(conn, {t: 'ping', h: now()}); }, i * 150);
+      saveHost();
     }
-    if (m.t === 'buzz' && H.open && m.k === H.key && !H.out.includes(p)) {
-      if ([...H.order, ...H.pending].some(b => b.p === p)) return;
-      const t = now(), est = p.rtt < Infinity && Number.isFinite(m.c) ? m.c + p.offset : t;
-      H.pending.push({p, time: Math.min(t, Math.max(t - 1000, est))});
-      if (!H.timer) H.timer = setTimeout(settle, SETTLE);
-    }
-  });
-  conn.on('close', () => { if (H && p && p.conn === conn) { p.conn = null; render(); } });
-  conn.on('error', () => {});
+    render();
+    return;
+  }
+  const p = [...H.players.values()].find(x => x.conn && x.conn.id === m.f);
+  if (!p) { if (m.t !== 'bye') send({id: m.f}, {t: 'hello'}); return; } // unbekannt: bitte neu anmelden
+  if (m.n <= p.n) return;
+  p.n = m.n; p.seen = at;
+  if (m.t === 'bye') { p.conn = null; render(); }
+  if (m.t === 'pong' && Number.isFinite(m.h) && Number.isFinite(m.c)) {
+    // Uhrenabgleich: die Messung mit der kürzesten Laufzeit ist die genaueste
+    const rtt = at - m.h, offset = m.h + rtt / 2 - m.c;
+    if (rtt >= 0 && (rtt <= p.rtt || Math.abs(offset - p.offset) > (rtt + p.rtt) / 2 + 5)) { p.rtt = rtt; p.offset = offset; }
+    else p.rtt += .5; // alte Messungen langsam entwerten
+  }
+  if (m.t === 'buzz' && H.open && m.k === H.key && !H.out.includes(p)) {
+    if ([...H.order, ...H.pending].some(b => b.p === p)) return;
+    const est = p.rtt < Infinity && Number.isFinite(m.c) ? m.c + p.offset : at;
+    H.pending.push({p, time: Math.min(at, Math.max(at - 1000, est))});
+    if (!H.timer) H.timer = setTimeout(settle, SETTLE);
+  }
 }
 const current = () => H.order[0];
 function settle() {
@@ -265,7 +322,7 @@ function render() {
     x.textContent = '×'; x.setAttribute('aria-label', `${p.name} entfernen`);
     twoTap(x, '?', () => {
       send(p.conn, {t: 'kick'});
-      const c = p.conn; p.conn = null; setTimeout(() => c && c.close(), 300);
+      p.conn = null;
       H.players.delete(p.id);
       H.order = H.order.filter(b => b.p !== p); H.pending = H.pending.filter(b => b.p !== p); H.out = H.out.filter(x => x !== p);
       saveHost(); render();
@@ -273,7 +330,11 @@ function render() {
     li.append(x);
     return li;
   }));
-  for (const p of ps) {
+  sendStates();
+}
+function sendStates() {
+  const cur = current();
+  for (const p of H.players.values()) if (p.conn) {
     const i = H.order.findIndex(b => b.p === p);
     send(p.conn, {t: 'state', key: H.key, score: p.score, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: H.open,
       s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1});
@@ -290,12 +351,11 @@ function twoTap(btn, ask, fn) {
 }
 setInterval(() => {
   if (!H) return;
+  if (H.link && H.link.up && now() - H.echo > DEAD) return openHost(); // Leitung hängt, z. B. nach Bildschirmsperre
   let changed = false;
-  for (const p of H.players.values()) if (p.conn) {
-    if (now() - p.seen > DEAD) { const c = p.conn; p.conn = null; c.close(); changed = true; }
-    else send(p.conn, {t: 'ping', h: now()});
-  }
-  if (changed) render();
+  for (const p of H.players.values()) if (p.conn && now() - p.seen > DEAD) { p.conn = null; changed = true; }
+  sendAll({t: 'ping', h: now()});
+  if (changed) render(); else sendStates(); // regelmäßig, falls eine Nachricht verloren ging
 }, 2000);
 
 $('hostBtn').onclick = () => { if (libsOk()) { unlockAudio(); startHost(); } };
@@ -310,9 +370,9 @@ twoTap($('resetGame'), 'Alle Punkte löschen? Nochmal tippen', () => {
   H.round = 0; newRound(); scrollTo(0, 0);
 });
 twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
-  for (const p of H.players.values()) send(p.conn, {t: 'end'});
-  const peer = H.peer; clearTimeout(H.timer); H = null; awake = false; store.del('host');
-  setTimeout(() => peer.destroy(), 400);
+  sendAll({t: 'end'});
+  const link = H.link; clearTimeout(H.timer); H = null; awake = false; store.del('host2');
+  if (link) link.close();
   show('home');
 });
 
@@ -320,28 +380,23 @@ twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
 let C = null;
 
 function join(code, name, id) {
-  C = {code, name, id: id || rnd(16, LETTERS), peer: null, conn: null, seen: 0, tried: 0, joined: false, st: null, sent: 0};
+  C = {code, name, id: id || rnd(16), link: null, conn: '', seen: 0, tried: 0, joined: false, st: null, sent: 0, at: 0, n: {}};
   $('homeMsg').textContent = 'Verbinde …'; $('joinBtn').disabled = true;
   connect();
 }
-function connect() {
+const toHost = msg => { if (C && C.link) C.link.send('h', {...msg, f: C.conn}); };
+const hello = () => toHost({t: 'join', id: C.id, name: C.name});
+async function connect() {
   const c = C;
-  if (c.peer) c.peer.destroy();
-  c.conn = null; c.tried = now();
-  const peer = c.peer = new Peer();
-  const alive = () => C === c && c.peer === peer;
-  peer.on('open', () => {
-    if (!alive() || c.conn) return;
-    const conn = c.conn = peer.connect(PREFIX + c.code, {reliable: true});
-    conn.on('open', () => { if (alive()) { c.seen = now(); send(conn, {t: 'join', id: c.id, name: c.name}); } });
-    conn.on('data', m => { if (alive()) receive(m); });
-    conn.on('close', () => { if (alive()) { c.seen = 0; drawPlay(); retry(0); } });
-    conn.on('error', () => {});
-  });
-  peer.on('error', e => {
-    if (!alive() || e.type !== 'peer-unavailable') return;
-    if (c.joined) setTimeout(() => { if (alive()) retry(0); }, 1500); // Host lädt vielleicht gerade neu
-    else quit('Kein Spiel mit diesem Code gefunden.');
+  c.tried = now();
+  const sec = await secrets(c.code);
+  if (C !== c) return;
+  if (c.link) c.link.close();
+  c.conn = rnd(16);
+  const link = c.link = openLink(sec, ['all', 'c/' + c.conn], {
+    up() { if (C === c && c.link === link) hello(); },
+    down() { if (C === c && c.link === link) { c.seen = 0; drawPlay(); } },
+    msg(m, at) { if (C === c && c.link === link) receive(m, at); }
   });
 }
 // Neu verbinden, wenn nötig und der letzte Versuch mindestens "wait" ms her ist
@@ -353,16 +408,21 @@ function retry(wait) {
 // Sofort nach Bildschirmsperre oder Netzwechsel, nicht erst beim nächsten Takt
 document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(1000); });
 addEventListener('online', () => retry(1000));
-function receive(m) {
-  if (!m || typeof m !== 'object') return;
-  C.seen = now();
-  if (m.t === 'ping') return send(C.conn, {t: 'pong', h: m.h, c: now()});
+function receive(m, at) {
+  if (m.n <= C.n[m.t]) return; // je Art, denn Kanäle können sich überholen
+  C.n[m.t] = m.n;
+  if (m.t === 'hello') return hello(); // Host ist (wieder) da
+  if (m.t === 'ping') {
+    if (C.joined && C.seen) C.seen = at;
+    return toHost({t: 'pong', h: m.h, c: at});
+  }
   if (m.t === 'kick') return quit('Der Host hat dich aus dem Spiel entfernt.');
   if (m.t === 'end') return quit('Der Host hat das Spiel beendet.');
   if (m.t !== 'state') return;
+  C.seen = at;
   if (!C.joined) {
     C.joined = true; awake = true; keepAwake();
-    store.set('client', {code: C.code, name: C.name, id: C.id});
+    store.set('client2', {code: C.code, name: C.name, id: C.id});
     try { localStorage.setItem('buzzer-name', C.name); } catch {}
     $('homeMsg').textContent = ''; $('joinBtn').disabled = false;
     $('me').textContent = C.name; show('play');
@@ -373,7 +433,7 @@ function receive(m) {
   if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
   drawPlay();
 }
-const linked = () => C.conn && C.conn.open && now() - C.seen < DEAD;
+const linked = () => C.link && C.link.up && C.seen > 0 && now() - C.seen < DEAD;
 function drawPlay() {
   if (!C || !C.joined) return;
   const s = C.st, ok = linked(), pressed = C.sent === s.key;
@@ -390,15 +450,18 @@ function drawPlay() {
 }
 function press() {
   if (!C || !C.st || $('buzz').disabled) return;
-  send(C.conn, {t: 'buzz', c: now(), k: C.st.key});
+  C.at = now();
+  toHost({t: 'buzz', c: C.at, k: C.st.key});
   C.sent = C.st.key;
   if (navigator.vibrate) navigator.vibrate(60);
   drawPlay();
 }
 function quit(msg) {
-  const peer = C && C.peer; C = null; awake = false;
-  store.del('client');
-  if (peer) peer.destroy();
+  const link = C && C.link;
+  toHost({t: 'bye'});
+  C = null; awake = false;
+  store.del('client2');
+  if (link) link.close();
   document.body.classList.remove('turn'); $('play').classList.remove('turn');
   $('joinBtn').disabled = false; $('homeMsg').textContent = msg || '';
   show('home');
@@ -410,33 +473,37 @@ $('play').addEventListener('contextmenu', e => e.preventDefault());
 twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());
 setInterval(() => {
   if (!C) return;
-  if (C.joined) drawPlay();
-  if (C.joined) retry(6000);
-  else if (!linked() && now() - C.tried > 15000) {
-    quit('Verbindung klappt nicht. Prüfe das Internet oder versuche es mit mobilen Daten statt WLAN.');
-  }
+  if (C.joined) {
+    drawPlay();
+    // Kam der Druck nicht an? Mit der ursprünglichen Zeit nochmal senden
+    if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent});
+    retry(6000);
+  } else if (now() - C.tried > 12000) {
+    quit(C.link && C.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
+  } else hello();
 }, 1000);
 
 /* ---------- Start ---------- */
 function libsOk() {
-  const ok = typeof Peer !== 'undefined' && typeof qrcode !== 'undefined';
+  const ok = typeof mqtt !== 'undefined' && typeof qrcode !== 'undefined';
   if (!ok) $('homeMsg').textContent = 'Die Seite wurde nicht vollständig geladen. Prüfe das Internet und lade sie neu.';
   return ok;
 }
 $('joinForm').onsubmit = e => {
   e.preventDefault();
-  const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim();
-  if (code.length !== 4 || !name) { $('homeMsg').textContent = 'Bitte vierstelligen Code und Namen eingeben.'; return; }
+  const code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''), name = $('name').value.trim();
+  if (!CODE.test(code) || !name) { $('homeMsg').textContent = 'Bitte den 10-stelligen Code und einen Namen eingeben.'; return; }
   if (libsOk()) join(code, name);
 };
 const fromHash = () => {
-  const m = location.hash.match(/^#([A-Za-z]{4})$/);
-  if (m) $('code').value = m[1].toUpperCase();
-  return m && m[1].toUpperCase();
+  const code = location.hash.slice(1).toUpperCase();
+  if (!CODE.test(code)) return null;
+  $('code').value = code.slice(0, 5) + '-' + code.slice(5);
+  return code;
 };
 addEventListener('hashchange', fromHash);
 try { $('name').value = localStorage.getItem('buzzer-name') || ''; } catch {}
-const linkCode = fromHash(), oldHost = store.get('host'), oldClient = store.get('client');
+const linkCode = fromHash(), oldHost = store.get('host2'), oldClient = store.get('client2');
 if (oldHost && libsOk()) startHost(oldHost);                       // Host hat neu geladen
 else if (oldClient && (!linkCode || linkCode === oldClient.code) && libsOk()) join(oldClient.code, oldClient.name, oldClient.id);
 }
