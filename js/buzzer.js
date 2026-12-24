@@ -1,6 +1,6 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=1';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=1';
+import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=2';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=2';
 
 let C = null;
 

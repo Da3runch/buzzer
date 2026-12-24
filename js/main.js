@@ -1,12 +1,15 @@
 // Start der App und gemeinsame Helfer.
-// host.js und buzzer.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
-// tun sie beim Laden selbst nichts, sondern erst in initHost() und initBuzzer().
+// host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
+// tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=1" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=2" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=1';
-import {initHost, startHost} from './host.js?v=1';
-import {initBuzzer, join} from './buzzer.js?v=1';
+import {CODE} from './verbindung.js?v=2';
+import {initHost, startHost} from './host.js?v=2';
+import {initBuzzer, join} from './buzzer.js?v=2';
+import {initAnzeige, watch} from './anzeige.js?v=2';
+import {initEditor, openEditor} from './editor.js?v=2';
+import {countFilled, loadQuestions} from './quiz.js?v=2';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);
@@ -15,7 +18,7 @@ export const store = {
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); } catch {} }
 };
-export const show = id => { for (const m of ['home', 'host', 'play']) $(m).hidden = m !== id; };
+export const show = id => { for (const m of ['home', 'host', 'play', 'edit', 'view']) $(m).hidden = m !== id; };
 
 // Bildschirm anlassen (nur über HTTPS verfügbar)
 let awake = false;
@@ -43,10 +46,30 @@ function libsOk() {
 document.addEventListener('visibilitychange', keepAwake);
 initHost();
 initBuzzer();
+initAnzeige();
+initEditor();
 $('hostBtn').onclick = () => { if (libsOk()) startHost(); };
+$('editBtn').onclick = openEditor;
+let warned = false;
+$('quizBtn').onclick = () => {
+  const data = loadQuestions(), n = countFilled(data);
+  if (!n) { $('homeMsg').textContent = 'Es gibt noch keine Fragen. Tippe auf „Fragen vorbereiten“.'; return; }
+  if (n < 25 && !warned) {
+    warned = true; setTimeout(() => { warned = false; }, 6000);
+    $('homeMsg').textContent = `Erst ${n} von 25 Fragen sind fertig, die anderen Felder bleiben leer. Zum Starten nochmal tippen.`;
+    return;
+  }
+  $('homeMsg').textContent = '';
+  if (libsOk()) startHost(null, data);
+};
+const typedCode = () => $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+$('viewBtn').onclick = () => {
+  if (!CODE.test(typedCode())) { $('homeMsg').textContent = 'Bitte zuerst den 10-stelligen Code eingeben.'; return; }
+  if (libsOk()) watch(typedCode());
+};
 $('joinForm').onsubmit = e => {
   e.preventDefault();
-  const code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''), name = $('name').value.trim();
+  const code = typedCode(), name = $('name').value.trim();
   if (!CODE.test(code) || !name) { $('homeMsg').textContent = 'Bitte den 10-stelligen Code und einen Namen eingeben.'; return; }
   if (libsOk()) join(code, name);
 };
@@ -58,6 +81,7 @@ const fromHash = () => {
 };
 addEventListener('hashchange', fromHash);
 try { $('name').value = localStorage.getItem('buzzer-name') || ''; } catch {}
-const linkCode = fromHash(), oldHost = store.get('host2'), oldClient = store.get('client2');
+const linkCode = fromHash(), oldHost = store.get('host2'), oldClient = store.get('client2'), oldView = store.get('view2');
 if (oldHost && libsOk()) startHost(oldHost);                       // Host hat neu geladen
+else if (oldView && (!linkCode || linkCode === oldView.code) && libsOk()) watch(oldView.code);
 else if (oldClient && (!linkCode || linkCode === oldClient.code) && libsOk()) join(oldClient.code, oldClient.name, oldClient.id);
