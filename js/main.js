@@ -2,14 +2,13 @@
 // host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
 // tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=5" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=6" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=5';
-import {initHost, startHost} from './host.js?v=5';
-import {initBuzzer, join} from './buzzer.js?v=5';
-import {initAnzeige, watch} from './anzeige.js?v=5';
-import {initEditor, openEditor} from './editor.js?v=5';
-import {countFilled, loadQuestions} from './quiz.js?v=5';
+import {CODE} from './verbindung.js?v=6';
+import {initHost, startHost} from './host.js?v=6';
+import {initBuzzer, join} from './buzzer.js?v=6';
+import {initAnzeige, watch} from './anzeige.js?v=6';
+import {initEditor, openEditor} from './editor.js?v=6';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);
@@ -49,19 +48,8 @@ initBuzzer();
 initAnzeige();
 initEditor();
 $('hostBtn').onclick = () => { if (libsOk()) startHost(); };
-$('editBtn').onclick = openEditor;
-let warned = false;
-$('quizBtn').onclick = () => {
-  const data = loadQuestions(), n = countFilled(data);
-  if (!n) { $('homeMsg').textContent = 'Es gibt noch keine Fragen. Tippe auf „Fragen vorbereiten“.'; return; }
-  if (n < 25 && !warned) {
-    warned = true; setTimeout(() => { warned = false; }, 6000);
-    $('homeMsg').textContent = `Erst ${n} von 25 Fragen sind fertig, die anderen Felder bleiben leer. Zum Starten nochmal tippen.`;
-    return;
-  }
-  $('homeMsg').textContent = '';
-  if (libsOk()) startHost(null, data);
-};
+$('editBtn').onclick = () => openEditor();
+$('quizBtn').onclick = () => { $('homeMsg').textContent = ''; if (libsOk()) startHost(null, true); }; // Fragen kommen erst in der Sitzung
 const typedCode = () => $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 $('viewBtn').onclick = () => {
   if (!CODE.test(typedCode())) { $('homeMsg').textContent = 'Bitte zuerst den 10-stelligen Code eingeben.'; return; }

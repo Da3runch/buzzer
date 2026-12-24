@@ -1,8 +1,8 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=5';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
-import {drawBoard} from './quiz.js?v=5';
-import {paint, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=5';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=6';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=6';
+import {drawBoard} from './quiz.js?v=6';
+import {paint, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=6';
 
 let V = null;
 
@@ -63,7 +63,8 @@ function draw(m) {
   $('viewBoard').hidden = !z || z.phase !== 'board';
   $('viewQuestion').hidden = !asking;
   const end = !!z && z.phase === 'end', roll = V.stop || m.roll ? V.now : null; // roll: Name, auf dem die Auslosung steht
-  $('viewPlain').hidden = !!z;
+  const lobby = !!z && z.phase === 'lobby';
+  $('viewPlain').hidden = !!z && !lobby;
   $('viewPodium').hidden = !end; $('viewPlayers').hidden = end;
   if (end) drawPodium($('viewPodium'), m.players);
   if (end && !V.party) confetti();
@@ -88,7 +89,7 @@ function draw(m) {
     : z && z.phase === 'board' ? (roll ? roll.name : chooser ? `${chooser.name} wählt aus` : 'Wer fängt an?') : '');
   $('viewBuzz').hidden = !$('viewBuzz').textContent;
   if (!$('viewPlain').hidden) {
-    $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
+    $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : lobby ? 'Gleich geht’s los!' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
   }
   $('viewPlayers').replaceChildren(...m.players.map(p => {
     const d = el('div', [m.cur === p.name ? 'cur' : '', (roll ? roll.name === p.name && roll.col === p.col : p.ch) ? 'ch' : '', p.on ? '' : 'off', m.out.includes(p.name) ? 'out' : '', `p${p.col}`].join(' '), '');

@@ -12,8 +12,9 @@ export function clean(data) {
     return {name: text(cat.name, 30), q: VALUES.map((_, r) => ({f: text((q[r] || {}).f, 400), a: text((q[r] || {}).a, 200)}))};
   })};
 }
-export function loadQuestions() { try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return clean(); } }
-export function saveQuestions(data) { try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch { return false; } }
+let unsaved = null; // falls der Browser nichts speichern darf: wenigstens bis zum Neuladen merken
+export function loadQuestions() { if (unsaved) return clean(unsaved); try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return clean(); } }
+export function saveQuestions(data) { try { localStorage.setItem(KEY, JSON.stringify(data)); unsaved = null; return true; } catch { unsaved = data; return false; } }
 export const filled = q => !!(q.f.trim() && q.a.trim());
 export const countFilled = data => data.cats.reduce((n, cat) => n + cat.q.filter(filled).length, 0);
 // Liest eine Fragendatei, wirft einen Fehler, wenn sie nicht passt
@@ -24,9 +25,11 @@ export async function readFile(file) {
 }
 
 /* ---------- Spielstand der Tafel ----------
-   phase: board (Feld wählen), question (Frage läuft), solved (aufgelöst), end (alle Felder gespielt)
+   phase: lobby (Sitzung offen, noch keine Runde), board (Feld wählen), question (Frage läuft), solved (aufgelöst), end (alle Felder gespielt)
    Ein Feld hat die Nummer Kategorie * 5 + Zeile. */
 export const newQuiz = data => ({cats: data.cats, done: [], sel: null, phase: 'board', chooser: null, result: null});
+export const newLobby = () => ({...newQuiz({cats: []}), phase: 'lobby'});
+export const between = z => z.phase === 'lobby' || z.phase === 'end'; // keine Runde läuft: Fragen dürfen geändert werden
 export const total = z => countFilled(z);
 export const factor = z => z.done.length >= Math.ceil(total(z) / 2) ? 2 : 1; // ab der Hälfte doppelt
 export const question = z => z.sel && z.cats[z.sel.c].q[z.sel.r];

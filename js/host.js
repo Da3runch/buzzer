@@ -1,8 +1,9 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=5';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled} from './quiz.js?v=5';
-import {paint, freeColor, spin, ranking, drawPodium, confetti, stopConfetti} from './effekte.js?v=5';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=6';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=6';
+import {openEditor} from './editor.js?v=6';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled, loadQuestions, saveQuestions, newLobby, between} from './quiz.js?v=6';
+import {paint, freeColor, spin, ranking, drawPodium, confetti, stopConfetti} from './effekte.js?v=6';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -24,8 +25,8 @@ function unlockAudio() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume().catch(() => {}); } catch {}
 }
 
-// questions: Fragensammlung für ein neues Quiz, ohne sie läuft der reine Buzzer-Modus
-export function startHost(saved, questions) {
+// quiz: Quiz-Sitzung, sie beginnt ohne Fragen im Warteraum. Sonst läuft der reine Buzzer-Modus.
+export function startHost(saved, quiz) {
   H = {
     code: saved ? saved.code : rnd(10), link: null, echo: 0, round: saved ? saved.round : 1,
     players: new Map((saved ? saved.players : []).map(p => [p.id, {...p, conn: null, seen: 0, rtt: Infinity, offset: 0}])),
@@ -34,7 +35,7 @@ export function startHost(saved, questions) {
     out: [], order: [], pending: [], timer: 0,
     views: new Map(), // verbundene Anzeigen
     pings: 0, sentAt: 0, sendTimer: 0, board: '', boardAt: 0, // offene Messungen, letzter Versand der Stände
-    quiz: saved ? saved.quiz || null : questions ? newQuiz(questions) : null, hist: [],
+    quiz: saved ? saved.quiz || null : quiz ? newLobby() : null, hist: [],
     roll: null, party: false // laufende Zufallsauswahl, Siegerehrung schon gezeigt?
   };
   for (const p of H.players.values()) if (!Number.isInteger(p.col)) p.col = freeColor(H.players.values());
@@ -199,30 +200,47 @@ function rollChooser() {
 function stopRoll() { if (H && H.roll) { H.roll.stop(); H.roll = null; } }
 
 /* ---------- Neue Fragen in derselben Sitzung ---------- */
-let fresh = null; // geladene Fragen, die auf die Entscheidung über die Punkte warten
-function closeNew() { fresh = null; $('newCard').hidden = $('fileMsg').hidden = true; }
+function closeNew() { $('newCard').hidden = $('fileMsg').hidden = true; }
+function editInGame() {
+  const h = H;
+  closeNew();
+  openEditor(() => { if (H === h) { show('host'); render(); } });
+}
 async function loadNew(file) {
   const h = H;
   closeNew();
   let data = null;
   try { data = await readFile(file); } catch {}
   if (H !== h || !H || !H.quiz) return;
-  const n = data ? countFilled(data) : 0;
-  if (!n) {
-    $('fileMsg').textContent = data ? 'In dieser Datei ist keine fertige Frage. Es wurde nichts geändert.' : 'Das ist keine gültige Fragendatei. Es wurde nichts geändert.';
-    $('fileMsg').hidden = false; return;
+  if (data && countFilled(data)) saveQuestions(data);
+  else {
+    $('fileMsg').textContent = (data ? 'In dieser Datei ist keine fertige Frage.' : 'Das ist keine gültige Fragendatei.') + ' Es wurde nichts geändert.';
+    $('fileMsg').hidden = false;
   }
-  fresh = data;
-  $('newInfo').textContent = `${n} ${n === 1 ? 'Frage' : 'Fragen'}: ${data.cats.map(c => c.name.trim()).filter(Boolean).join(', ') || 'ohne Kategorienamen'}.`
-    + (H.quiz.phase === 'end' ? '' : ' Das laufende Quiz wird dabei beendet.');
+  render();
+}
+function askStart() { // nach den Punkten nur fragen, wenn es schon welche gibt
+  if (![...H.players.values()].some(p => p.score)) return startNew(true);
   $('newCard').hidden = false; $('newCard').scrollIntoView({block: 'center'});
 }
 function startNew(keep) {
-  if (!fresh) return;
-  stopRoll();
+  const data = loadQuestions();
+  if (!H.quiz || !between(H.quiz) || !countFilled(data)) return;
   if (!keep) for (const p of H.players.values()) p.score = 0;
-  H.quiz = newQuiz(fresh); H.hist = []; H.round = 0;
+  H.quiz = newQuiz(data); H.hist = []; H.round = 0;
   closeNew(); newRound(); scrollTo(0, 0);
+}
+function stopRound() { // direkt zur Siegerehrung, "Rückgängig" führt zurück
+  stopRoll(); remember();
+  H.quiz.phase = 'end'; H.quiz.sel = null; H.out = [];
+  release(); scrollTo(0, 0);
+}
+function renderPrep() {
+  const data = loadQuestions(), n = countFilled(data), names = data.cats.map(c => c.name.trim()).filter(Boolean).join(', ');
+  $('prepInfo').textContent = !n ? 'Es gibt noch keine Fragen. Schreibe welche oder lade eine Datei.'
+    : `${n} von 25 Fragen fertig${names ? ': ' + names : ''}.` + (n < 25 ? ' Die anderen Felder bleiben leer.' : '')
+      + (H.quiz.phase === 'end' && JSON.stringify(data.cats) === JSON.stringify(H.quiz.cats) ? ' Diese Fragen habt ihr gerade gespielt.' : '');
+  $('startRound').disabled = !n;
 }
 function answer(right) {
   const c = current(), z = H.quiz;
@@ -236,9 +254,11 @@ function answer(right) {
 function renderQuiz() {
   const z = H.quiz, phase = z ? z.phase : '';
   const end = phase === 'end';
-  $('quizCard').hidden = !z || end;
-  $('stage').hidden = $('open').hidden = end; $('hostPodium').hidden = !end;
-  $('newFile').hidden = !z; $('newFile').classList.toggle('main', end);
+  const pause = !!z && between(z); // vor der ersten und nach jeder Runde
+  $('quizCard').hidden = !z || pause;
+  $('stage').hidden = end; $('open').hidden = pause; $('hostPodium').hidden = !end;
+  $('prepCard').hidden = !pause; $('stopRound').hidden = !z || pause;
+  if (pause) renderPrep(); else closeNew();
   if (end) drawPodium($('hostPodium'), [...H.players.values()]);
   if (end && !H.party) confetti();
   if (!end && H.party) stopConfetti();
@@ -246,12 +266,12 @@ function renderQuiz() {
   $('answerRow').hidden = !!z && phase !== 'question';
   $('solve').hidden = phase !== 'question';
   $('toBoard').hidden = phase !== 'solved';
-  $('undo').hidden = !z; $('undo').disabled = !H.hist.length || !!H.roll;
+  $('undo').hidden = !z || phase === 'lobby'; $('undo').disabled = !H.hist.length || !!H.roll;
   $('roundRow').hidden = !!z;
   $('host').classList.toggle('quiz', !!z);
   if (!z) return;
   const all = total(z), cur = current(), q = question(z);
-  $('roundLine').textContent = `Frage ${Math.min(all, z.done.length + (phase === 'solved' || phase === 'end' ? 0 : 1))} von ${all}`;
+  $('roundLine').textContent = phase === 'lobby' ? 'Warteraum' : end ? 'Siegerehrung' : `Frage ${Math.min(all, z.done.length + (phase === 'solved' || phase === 'end' ? 0 : 1))} von ${all}`;
   $('hostPick').hidden = phase !== 'board'; $('hostQuestion').hidden = !q;
   if (phase === 'board') {
     const ps = [...H.players.values()], sig = JSON.stringify(ps.map(p => [p.id, p.name]));
@@ -269,7 +289,9 @@ function renderQuiz() {
     $('hqText').textContent = q.f; $('hqAnswer').textContent = q.a;
   }
   if (cur) return;
-  const [first, sub] = phase === 'board' ? (H.roll ? [H.roll.now.name, 'Wer fängt an?'] : z.chooser ? [z.chooser.name, 'wählt ein Feld aus'] : ['Wer fängt an?', 'Lege unten fest, wer auswählt'])
+  const here = [...H.players.values()].filter(p => p.conn).length;
+  const [first, sub] = phase === 'lobby' ? (here ? [`${here} Mitspieler`, 'Starte die Runde, wenn alle da sind'] : ['Warte auf Mitspieler', ''])
+    : phase === 'board' ? (H.roll ? [H.roll.now.name, 'Wer fängt an?'] : z.chooser ? [z.chooser.name, 'wählt ein Feld aus'] : ['Wer fängt an?', 'Lege unten fest, wer auswählt'])
     : phase === 'solved' ? (z.result ? [z.result.name, `richtig, +${z.result.val} Punkte`] : ['Aufgelöst', 'Niemand wusste es']) : [];
   $('stage').classList.toggle('hit', !!H.roll);
   paint($('stage'), phase === 'board' ? (H.roll ? H.roll.now : z.chooser || {}).col : null);
@@ -362,7 +384,13 @@ export function initHost() {
   $('undo').onclick = undo;
   $('chooser').onchange = e => { remember(); H.quiz.chooser = H.players.get(e.target.value) || null; saveHost(); render(); };
   $('random').onclick = rollChooser;
-  $('newFile').onclick = () => $('hostFile').click();
+  const file = () => $('hostFile').click();
+  twoTap($('newFile'), 'Ersetzt die Fragen. Nochmal tippen', file);
+  const ask = $('newFile').onclick;
+  $('newFile').onclick = () => countFilled(loadQuestions()) ? ask() : file(); // ohne Rückfrage, wenn nichts verloren geht
+  $('editInGame').onclick = editInGame;
+  $('startRound').onclick = askStart;
+  twoTap($('stopRound'), 'Wirklich beenden? Nochmal tippen', stopRound);
   $('hostFile').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) loadNew(file); };
   $('newKeep').onclick = () => startNew(true);
   $('newZero').onclick = () => startNew(false);
@@ -373,7 +401,7 @@ export function initHost() {
   twoTap($('resetGame'), 'Alle Punkte löschen? Nochmal tippen', () => {
     stopRoll(); closeNew();
     for (const p of H.players.values()) p.score = 0;
-    if (H.quiz) { H.quiz = newQuiz(H.quiz); H.hist = []; }
+    if (H.quiz) { H.quiz = H.quiz.phase === 'lobby' ? newLobby() : newQuiz(H.quiz); H.hist = []; }
     H.round = 0; newRound(); scrollTo(0, 0);
   });
   twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {

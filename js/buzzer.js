@@ -1,7 +1,7 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=5';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
-import {paint, confetti, stopConfetti} from './effekte.js?v=5';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=6';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=6';
+import {paint, confetti, stopConfetti} from './effekte.js?v=6';
 
 let C = null;
 

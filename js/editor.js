@@ -1,10 +1,12 @@
 // Editor: Kategorien, Fragen und Antworten eingeben, als Datei sichern und laden
-import {$, show, twoTap} from './main.js?v=5';
-import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=5';
+import {$, show, twoTap} from './main.js?v=6';
+import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=6';
 
-let data = null, tab = 0;
+let data = null, tab = 0, back = null; // back: wohin "Fertig" führt, sonst zur Startseite
 
-export function openEditor() {
+export function openEditor(onDone) {
+  back = onDone || null;
+  $('editDone').textContent = back ? 'Zurück zur Sitzung' : 'Fertig';
   data = loadQuestions(); tab = 0;
   $('editMsg').textContent = '';
   show('edit'); draw(); scrollTo(0, 0);
@@ -49,7 +51,7 @@ const empty = () => !data.cats.some(c => c.name.trim() || c.q.some(q => q.f.trim
 // Wird einmal von main.js aufgerufen
 export function initEditor() {
   $('catName').oninput = e => { data.cats[tab].name = e.target.value; save(); };
-  $('editDone').onclick = () => { $('homeMsg').textContent = ''; show('home'); scrollTo(0, 0); };
+  $('editDone').onclick = () => { if (back) back(); else { $('homeMsg').textContent = ''; show('home'); } scrollTo(0, 0); };
   $('editExport').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: 'application/json'}));
