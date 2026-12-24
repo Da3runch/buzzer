@@ -1,7 +1,7 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=3';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
-import {drawBoard} from './quiz.js?v=3';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=4';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
+import {drawBoard} from './quiz.js?v=4';
 
 let V = null;
 
@@ -102,7 +102,7 @@ export function initAnzeige() {
     if (!V) return;
     toHost({t: 'watch'}); // Lebenszeichen, der Host schickt dann den Stand
     if ($('view').hidden) {
-      if (noGame(V.link) || now() - V.tried > PATIENCE + 2000) quit(V.link && V.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
+      if (noGame(V.link) || now() - V.tried > PATIENCE + 5000) quit(V.link && V.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
     } else if (!linked()) { $('viewMsg').textContent = 'Verbindung weg, verbinde neu …'; retry(PATIENCE); }
   }, 2000);
 }

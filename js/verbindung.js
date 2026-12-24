@@ -54,7 +54,7 @@ export function openLink({topic, key}, subs, on) {
         for (const client of ready) client.publish(to, data);
       }).catch(() => {});
     },
-    close() { closed = true; link.up = false; out.then(() => setTimeout(() => clients.forEach(c => c.end(true)), 300)); }
+    close() { closed = true; link.up = false; out.then(() => setTimeout(() => clients.forEach(c => c.end(true)), 1000)); }
   };
   for (const client of clients) {
     client.on('connect', () => client.subscribe(subs.map(x => topic + x), err => {
@@ -84,4 +84,4 @@ export function openLink({topic, key}, subs, on) {
   return link;
 }
 // Beitritt aussichtslos? Entweder steht die Leitung und kein Host antwortet, oder sie kommt gar nicht zustande.
-export const noGame = link => !!link && link.up && now() - link.since > DEAD;
+export const noGame = link => !!link && link.up && now() - link.since > PATIENCE;

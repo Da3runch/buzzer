@@ -1,9 +1,11 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=3';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled} from './quiz.js?v=3';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=4';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled} from './quiz.js?v=4';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
+// Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
+const GAP = 250;                             // ms Mindestabstand zwischen zwei Ständen
 let H = null, audio = null;
 
 function beep() {
@@ -30,6 +32,7 @@ export function startHost(saved, questions) {
     open: saved ? saved.open : false, // ist die Frage freigegeben?
     out: [], order: [], pending: [], timer: 0,
     views: new Map(), // verbundene Anzeigen
+    pings: 0, sentAt: 0, sendTimer: 0, board: '', boardAt: 0, // offene Messungen, letzter Versand der Stände
     quiz: saved ? saved.quiz || null : questions ? newQuiz(questions) : null, hist: []
   };
   if (H.quiz) H.quiz.chooser = H.players.get(H.quiz.chooser) || null;
@@ -66,7 +69,10 @@ async function openHost() {
 function hostReceive(m, at) {
   if (m.t === 'ping' || m.t === 'hello') { H.echo = at; return; } // eigenes Echo: Leitung steht
   if (typeof m.f !== 'string') return;
-  if (m.t === 'watch') { H.views.set(m.f, at); sendBoard(); return; }
+  if (m.t === 'watch') {
+    if (!H.views.has(m.f)) H.board = ''; // neue Anzeige: Stand sofort schicken
+    H.views.set(m.f, at); sendStates(); return;
+  }
   if (m.t === 'join') {
     const id = String(m.id).slice(0, 40), name = String(m.name).trim().slice(0, 20) || 'Ohne Namen';
     let p = H.players.get(id);
@@ -80,8 +86,8 @@ function hostReceive(m, at) {
     if (!p.conn || p.conn.id !== m.f) {
       const conn = {id: m.f};
       Object.assign(p, {name, conn, rtt: Infinity, offset: 0});
-      // Uhrenabgleich: viele kurze Messungen gleich nach dem Beitritt
-      for (let i = 0; i < 20; i++) setTimeout(() => { if (p.conn === conn) send(conn, {t: 'ping', h: now()}); }, i * 150);
+      if (!H.pings) setTimeout(measure, 0);
+      H.pings = 10; // Uhrenabgleich: viele kurze Messungen gleich nach dem Beitritt
       saveHost();
     }
     render();
@@ -103,6 +109,11 @@ function hostReceive(m, at) {
     H.pending.push({p, at, c: m.c, time: at});
     if (!H.timer) H.timer = setTimeout(settle, SETTLE);
   }
+}
+function measure() { // eine Messung geht an alle zugleich
+  if (!H || !H.pings) return;
+  H.pings--; sendAll({t: 'ping', h: now()});
+  if (H.pings) setTimeout(measure, 300);
 }
 const current = () => H.order[0];
 // Im Quiz darf nur während einer Frage gebuzzert werden
@@ -213,9 +224,12 @@ function renderQuiz() {
 function sendBoard() {
   if (!H.views.size || !H.link) return;
   const cur = current();
-  H.link.send('d', {t: 'board', open: isOpen(), cur: cur ? cur.p.name : '', out: H.out.map(p => p.name),
+  const board = {t: 'board', open: isOpen(), cur: cur ? cur.p.name : '', out: H.out.map(p => p.name),
     players: [...H.players.values()].map(p => ({name: p.name, score: p.score, on: !!p.conn, ch: !!H.quiz && H.quiz.phase === 'board' && H.quiz.chooser === p})),
-    quiz: H.quiz && publicQuiz(H.quiz)});
+    quiz: H.quiz && publicQuiz(H.quiz)}, same = JSON.stringify(board);
+  if (same === H.board && now() - H.boardAt < 1500) return; // unverändert: nur ab und zu wiederholen
+  H.board = same; H.boardAt = now();
+  H.link.send('d', board);
 }
 
 function item(text, info, cls) {
@@ -256,16 +270,21 @@ function render() {
   renderQuiz();
   sendStates();
 }
+// Sofort senden, bei schnellen Änderungen aber höchstens alle GAP ms (dann mit dem neuesten Stand)
 function sendStates() {
-  const cur = current();
+  if (H.sendTimer) return;
+  const h = H, wait = H.sentAt + (H.pings ? 2 * GAP : GAP) - now(); // während der Messungen seltener
+  if (wait > 0) { H.sendTimer = setTimeout(() => { h.sendTimer = 0; if (H === h) sendStates(); }, wait); return; }
+  H.sentAt = now();
+  const cur = current(), to = {};
   for (const p of H.players.values()) if (p.conn) {
     const i = H.order.findIndex(b => b.p === p);
-    send(p.conn, {t: 'state', key: H.key, score: p.score, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: isOpen(),
-      s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1});
+    to[p.conn.id] = {score: p.score, s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1};
   }
+  // Eine Nachricht für alle, jedes Handy sucht sich seinen Eintrag heraus
+  if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: isOpen(), to});
   sendBoard();
 }
-
 // Knöpfe und Takt, wird einmal von main.js aufgerufen
 export function initHost() {
   document.addEventListener('click', () => { if (H) unlockAudio(); });
@@ -296,8 +315,9 @@ export function initHost() {
   });
   twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
     sendAll({t: 'end'});
-    const link = H.link; clearTimeout(H.timer); H = null; stayAwake(false); store.del('host2');
-    if (link) link.close();
+    const link = H.link;
+    if (link) setTimeout(() => { link.send('all', {t: 'end'}); link.close(); }, 700); // zur Sicherheit zweimal
+    clearTimeout(H.timer); H = null; stayAwake(false); store.del('host2');
     show('home');
   });
 }

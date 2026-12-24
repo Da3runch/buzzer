@@ -1,6 +1,6 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=3';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=3';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=4';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
 
 let C = null;
 
@@ -41,7 +41,8 @@ function receive(m, at) {
   }
   if (m.t === 'kick') return quit('Der Host hat dich aus dem Spiel entfernt.');
   if (m.t === 'end') return quit('Der Host hat das Spiel beendet.');
-  if (m.t !== 'state') return;
+  const mine = m.t === 'state' && m.to && m.to[C.conn]; // mein Eintrag im Stand für alle
+  if (!mine) return;
   C.seen = at;
   if (!C.joined) {
     C.joined = true; stayAwake(true);
@@ -51,7 +52,7 @@ function receive(m, at) {
     $('me').textContent = C.name; show('play');
   }
   const wasTurn = C.st && C.st.s === 'turn';
-  C.st = m;
+  C.st = m = {...m, ...mine};
   if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
   if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
   drawPlay();
@@ -108,7 +109,7 @@ export function initBuzzer() {
       if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent});
       if (!linked()) hello(); // Leitung steht evtl. schon wieder: beim Host zurückmelden
       retry(PATIENCE);
-    } else if (noGame(C.link) || now() - C.tried > PATIENCE + 2000) {
+    } else if (noGame(C.link) || now() - C.tried > PATIENCE + 5000) {
       quit(C.link && C.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
     } else hello();
   }, 1000);
