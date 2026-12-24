@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Buzzer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffd021">
+<style>
+:root{--bg:#ffd021;--ink:#17130a;--card:#fff;--red:#e3170a;--dark:#8f0b03;--green:#0b8043}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+main{min-height:100%;max-width:560px;margin:auto;display:flex;flex-direction:column;gap:16px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+h1{font-size:46px;line-height:1.05;font-weight:900;margin:0;letter-spacing:-.02em}
+h2{font-size:20px;margin:0}
+p{margin:0}
+button,input{font:inherit;color:inherit;min-height:52px;border-radius:12px;border:2px solid var(--ink);padding:0 16px;width:100%}
+button{font-weight:700;background:var(--card);cursor:pointer;touch-action:manipulation}
+button.main{background:var(--ink);color:#fff}
+button.ok{background:var(--green);color:#fff}
+button.no{background:var(--red);color:#fff}
+button.link{width:auto;min-height:44px;border:0;background:none;text-decoration:underline;padding:0 4px}
+button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:3px solid #0a56d0;outline-offset:2px}
+input{background:#fff}
+#code{text-transform:uppercase;letter-spacing:.2em;font-weight:800}
+label{font-weight:700;display:grid;gap:4px}
+form,.card{display:grid;gap:12px}
+.card{background:var(--card);border-radius:16px;padding:16px}
+.row{display:flex;gap:10px;align-items:center}
+.top{justify-content:space-between}
+.msg{font-weight:700}
+.hero{display:block;width:min(56vw,240px);margin:12px auto}
+/* Host */
+#qr svg{display:block;width:min(100%,230px);height:auto;margin:auto}
+.big{font-size:52px;font-weight:900;letter-spacing:.12em;text-align:center;line-height:1.1}
+#stage{min-height:190px;display:grid;place-content:center;text-align:center;background:var(--card);border-radius:16px;padding:16px}
+#stage.hit{background:var(--red);color:#fff}
+#first{font-size:clamp(34px,12vw,64px);font-weight:900;line-height:1.05;overflow-wrap:anywhere}
+ol,ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid #0002}
+li:first-child{border:0}
+li b{flex:1;overflow-wrap:anywhere}
+li.off b,li.wrong b{opacity:.45}
+li.wrong b{text-decoration:line-through}
+li button{width:44px;min-height:44px;border:0;background:none;padding:0;font-size:22px}
+#open{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:60px}
+#open i{flex:none;width:56px;height:32px;border-radius:16px;border:2px solid var(--ink);background:#bbb;position:relative}
+#open i::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--ink)}
+#open[aria-checked=true] i{background:var(--green)}
+#open[aria-checked=true] i::after{left:26px}
+/* Buzzer */
+#play{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;height:100%;overflow:hidden}
+#play.turn{background:var(--green);color:#fff}
+body.turn{background:var(--green)}
+#status{font-size:30px;font-weight:900;line-height:1.15;text-align:center;min-height:2.3em;display:grid;place-content:center;overflow-wrap:anywhere}
+#pad{flex:1;display:grid;place-items:center}
+#buzz{width:min(82vw,56vh,420px);aspect-ratio:1;min-height:0;border-radius:50%;border:0;background:radial-gradient(circle at 38% 28%,#ff6a55,var(--red) 55%);box-shadow:0 22px 0 var(--dark),0 22px 0 14px var(--ink);color:#fff;font-size:clamp(34px,11vw,58px);font-weight:900;touch-action:none;margin-bottom:34px}
+#buzz:active,#buzz.down{transform:translateY(14px);box-shadow:0 8px 0 var(--dark),0 8px 0 14px var(--ink)}
+#buzz:disabled{opacity:1;filter:grayscale(.75)}
+</style>
+</head>
+<body>
+<main id="home">
+  <h1>Buzzer</h1>
+  <svg class="hero" viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="116" rx="96" ry="32" fill="#17130a"/><path d="M28 78v28c0 34 144 34 144 0V78z" fill="#8f0b03"/><ellipse cx="100" cy="76" rx="72" ry="52" fill="#e3170a"/><ellipse cx="76" cy="50" rx="26" ry="12" fill="#ff8b78" transform="rotate(-18 76 50)"/></svg>
+  <form id="joinForm" class="card">
+    <h2>Mitspielen</h2>
+    <label>Code<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+    <label>Dein Name<input id="name" maxlength="20" autocomplete="nickname" required></label>
+    <button class="main" id="joinBtn">Beitreten</button>
+  </form>
+  <button id="hostBtn">Spiel als Host starten</button>
+  <p class="msg" id="homeMsg" role="alert"></p>
+</main>
+
+<main id="host" hidden>
+  <div class="row top"><h2>Runde <span id="round">1</span></h2><button class="link" id="inviteBtn">Einladen</button></div>
+  <p class="msg" id="hostMsg" role="status"></p>
+  <section class="card" id="invite">
+    <div id="qr"></div>
+    <div class="big" id="hostCode"></div>
+    <p style="text-align:center">QR-Code scannen oder Code eingeben</p>
+  </section>
+  <section id="stage" aria-live="assertive"><div id="first"></div><p id="sub"></p></section>
+  <button id="open" role="switch" aria-checked="false">Frage freigegeben<i aria-hidden="true"></i></button>
+  <div class="row"><button class="ok" id="right">Richtig</button><button class="no" id="wrong">Falsch</button></div>
+  <div class="row"><button id="reset">Frage zurücksetzen</button><button id="next">Neue Runde</button></div>
+  <section class="card" id="orderCard"><h2>Reihenfolge</h2><ol id="order"></ol></section>
+  <section class="card"><h2>Mitspieler</h2><ul id="players"></ul></section>
+  <button id="resetGame">Spiel zurücksetzen</button>
+  <button class="link" id="endBtn">Spiel beenden</button>
+</main>
+
+<main id="play" hidden>
+  <div class="row top"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></div>
+  <p>Punkte: <b id="score">0</b></p>
+  <div id="status" aria-live="polite"></div>
+  <div id="pad"><button id="buzz" disabled>BUZZ</button></div>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const PREFIX = 'buzzer-runde-v1-';           // Präfix beim Vermittlungsdienst
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';  // ohne I und O (Verwechslung mit 1 und 0)
+const SETTLE = 250;                          // ms warten, bis die Reihenfolge feststeht
+const DEAD = 8000;                           // ms ohne Lebenszeichen = getrennt
+const now = () => performance.now();
+const rnd = (n, set) => Array.from({length: n}, () => set[Math.floor(Math.random() * set.length)]).join('');
+const store = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { sessionStorage.removeItem(k); } catch {} }
+};
+const show = id => { for (const m of ['home', 'host', 'play']) $(m).hidden = m !== id; };
+const send = (conn, msg) => { try { if (conn && conn.open) conn.send(msg); } catch {} };
+
+// Bildschirm anlassen (nur über HTTPS verfügbar)
+let awake = false;
+const keepAwake = async () => {
+  if (awake && document.visibilityState === 'visible') try { await navigator.wakeLock.request('screen'); } catch {}
+};
+document.addEventListener('visibilitychange', keepAwake);
+
+/* ---------- Host ---------- */
+let H = null, audio = null;
+
+function beep() {
+  if (!audio) return;
+  audio.resume().catch(() => {});
+  const t = audio.currentTime, g = audio.createGain();
+  g.connect(audio.destination);
+  g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.001, t + .7);
+  for (const f of [220, 277]) {
+    const o = audio.createOscillator();
+    o.type = 'square'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + .7);
+  }
+}
+function unlockAudio() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume().catch(() => {}); } catch {}
+}
+document.addEventListener('click', () => { if (H) unlockAudio(); });
+
+function startHost(saved) {
+  H = {
+    code: saved ? saved.code : rnd(4, LETTERS), resumed: !!saved, round: saved ? saved.round : 1,
+    players: new Map((saved ? saved.players : []).map(p => [p.id, {...p, conn: null, seen: 0, rtt: Infinity, offset: 0}])),
+    key: saved ? saved.key + 1 : 1,  // zählt jede Freigabe der Buzzer
+    open: saved ? saved.open : false, // ist die Frage freigegeben?
+    out: [], order: [], pending: [], timer: 0
+  };
+  if (saved) H.out = saved.out.map(id => H.players.get(id)).filter(Boolean);
+  awake = true; keepAwake();
+  $('invite').hidden = false;
+  show('host'); drawInvite(); openHost(); render();
+}
+function saveHost() {
+  store.set('host', {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id), players: [...H.players.values()].map(({id, name, score}) => ({id, name, score}))});
+}
+function drawInvite() {
+  $('hostCode').textContent = H.code;
+  const q = qrcode(0, 'M');
+  q.addData(location.href.split('#')[0] + '#' + H.code); q.make();
+  $('qr').innerHTML = q.createSvgTag({cellSize: 6, margin: 12, scalable: true});
+}
+function openHost() {
+  const h = H, peer = h.peer = new Peer(PREFIX + h.code);
+  $('hostMsg').textContent = 'Verbinde …';
+  peer.on('open', () => { $('hostMsg').textContent = ''; h.resumed = true; saveHost(); });
+  peer.on('connection', conn => { if (H === h) accept(conn); });
+  peer.on('disconnected', () => {
+    if (H !== h || h.peer !== peer || peer.destroyed) return;
+    $('hostMsg').textContent = 'Keine Verbindung zum Vermittlungsdienst. Neue Mitspieler können gerade nicht beitreten.';
+    setTimeout(() => { if (H === h && h.peer === peer && peer.disconnected && !peer.destroyed) peer.reconnect(); }, 2000);
+  });
+  peer.on('error', e => {
+    if (H !== h || h.peer !== peer) return;
+    if (e.type === 'unavailable-id' && !h.resumed) { h.code = rnd(4, LETTERS); drawInvite(); }
+    if (peer.destroyed || e.type === 'unavailable-id') {
+      peer.destroy();
+      $('hostMsg').textContent = 'Verbindung wird wiederhergestellt …';
+      setTimeout(() => { if (H === h && h.peer === peer) openHost(); }, 2500);
+    }
+  });
+}
+function accept(conn) {
+  let p = null;
+  conn.on('data', m => {
+    if (!H || !m || typeof m !== 'object') return;
+    if (m.t === 'join' && !p) {
+      const id = String(m.id).slice(0, 40), name = String(m.name).trim().slice(0, 20) || 'Ohne Namen';
+      // Bekanntes Gerät oder getrennter Spieler gleichen Namens: Punkte behalten
+      p = H.players.get(id) || [...H.players.values()].find(x => !x.conn && x.name.toLowerCase() === name.toLowerCase());
+      if (!p) { p = {id, name, score: 0}; H.players.set(id, p); }
+      const old = p.conn;
+      Object.assign(p, {name, conn, seen: now(), rtt: Infinity, offset: 0});
+      if (old && old !== conn) old.close();
+      for (let i = 0; i < 5; i++) setTimeout(() => send(conn, {t: 'ping', h: now()}), i * 150);
+      saveHost(); render();
+      return;
+    }
+    if (!p || p.conn !== conn) return;
+    p.seen = now();
+    if (m.t === 'pong' && Number.isFinite(m.h) && Number.isFinite(m.c)) {
+      // Uhrenabgleich: die Messung mit der kürzesten Laufzeit ist die genaueste
+      const rtt = now() - m.h, offset = m.h + rtt / 2 - m.c;
+      if (rtt >= 0 && (rtt <= p.rtt || Math.abs(offset - p.offset) > (rtt + p.rtt) / 2 + 5)) { p.rtt = rtt; p.offset = offset; }
+      else p.rtt += .5; // alte Messungen langsam entwerten
+    }
+    if (m.t === 'buzz' && H.open && m.k === H.key && !H.out.includes(p)) {
+      if ([...H.order, ...H.pending].some(b => b.p === p)) return;
+      const t = now(), est = p.rtt < Infinity && Number.isFinite(m.c) ? m.c + p.offset : t;
+      H.pending.push({p, time: Math.min(t, Math.max(t - 1000, est))});
+      if (!H.timer) H.timer = setTimeout(settle, SETTLE);
+    }
+  });
+  conn.on('close', () => { if (H && p && p.conn === conn) { p.conn = null; render(); } });
+  conn.on('error', () => {});
+}
+const current = () => H.order[0];
+function settle() {
+  H.timer = 0;
+  // Wer schon dran ist, bleibt stehen; dahinter wird nach Druckzeit sortiert.
+  const cur = current(), fixed = cur ? 1 : 0;
+  const rest = [...H.order.slice(fixed), ...H.pending].sort((a, b) => a.time - b.time);
+  H.order = [...H.order.slice(0, fixed), ...rest];
+  H.pending = [];
+  if (!cur) { beep(); $('invite').hidden = true; }
+  render();
+}
+function release() { // Buzzer freigeben
+  clearTimeout(H.timer);
+  H.key++; H.order = []; H.pending = []; H.timer = 0;
+  saveHost(); render();
+}
+function resetQuestion() { H.out = []; release(); }             // gleiche Runde, alle dürfen wieder
+function newRound() { H.round++; H.open = false; resetQuestion(); } // neue Frage startet gesperrt
+function item(text, info, cls) {
+  const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+  b.textContent = text; s.textContent = info; li.className = cls; li.append(b, s);
+  return li;
+}
+function render() {
+  const cur = current(), ps = [...H.players.values()], online = ps.filter(p => p.conn).length;
+  const left = ps.some(p => p.conn && !H.out.includes(p)); // darf noch jemand buzzern?
+  $('round').textContent = H.round;
+  $('stage').className = cur ? 'hit' : '';
+  $('first').textContent = cur ? cur.p.name : online ? (!left ? 'Alle falsch' : H.open ? 'Bereit' : 'Gesperrt') : 'Warte auf Mitspieler';
+  $('sub').textContent = cur ? 'hat zuerst gebuzzert'
+    : online && !left ? 'Starte eine neue Runde' : online && !H.open ? 'Gib die Frage frei, sobald gebuzzert werden darf'
+    : H.out.length ? 'Falsch! Die anderen können neu buzzern' : online ? 'Noch niemand hat gebuzzert' : '';
+  $('open').setAttribute('aria-checked', H.open);
+  $('right').disabled = $('wrong').disabled = !cur;
+  $('orderCard').hidden = !H.order.length && !H.out.length;
+  const t0 = H.order.length ? Math.min(...H.order.map(b => b.time)) : 0;
+  $('order').replaceChildren(...H.out.map(p => item(p.name, 'falsch', 'wrong')), ...H.order.map((b, i) =>
+    item(`${i + 1}. ${b.p.name}`, b.time === t0 ? '' : `+${((b.time - t0) / 1000).toFixed(2).replace('.', ',')} s`, '')));
+  $('players').replaceChildren(...ps.sort((a, b) => b.score - a.score).map(p => {
+    const li = item(p.name + (p.conn ? '' : ' (getrennt)'), `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`, p.conn ? '' : 'off');
+    const x = document.createElement('button');
+    x.textContent = '×'; x.setAttribute('aria-label', `${p.name} entfernen`);
+    twoTap(x, '?', () => {
+      send(p.conn, {t: 'kick'});
+      const c = p.conn; p.conn = null; setTimeout(() => c && c.close(), 300);
+      H.players.delete(p.id);
+      H.order = H.order.filter(b => b.p !== p); H.pending = H.pending.filter(b => b.p !== p); H.out = H.out.filter(x => x !== p);
+      saveHost(); render();
+    });
+    li.append(x);
+    return li;
+  }));
+  for (const p of ps) {
+    const i = H.order.findIndex(b => b.p === p);
+    send(p.conn, {t: 'state', key: H.key, score: p.score, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: H.open,
+      s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1});
+  }
+}
+// Zweimal tippen statt Rückfrage-Dialog
+function twoTap(btn, ask, fn) {
+  const text = btn.textContent; let armed = false;
+  btn.onclick = () => {
+    if (armed) { armed = false; btn.textContent = text; return fn(); }
+    armed = true; btn.textContent = ask;
+    setTimeout(() => { armed = false; btn.textContent = text; }, 2500);
+  };
+}
+setInterval(() => {
+  if (!H) return;
+  let changed = false;
+  for (const p of H.players.values()) if (p.conn) {
+    if (now() - p.seen > DEAD) { const c = p.conn; p.conn = null; c.close(); changed = true; }
+    else send(p.conn, {t: 'ping', h: now()});
+  }
+  if (changed) render();
+}, 2000);
+
+$('hostBtn').onclick = () => { if (libsOk()) { unlockAudio(); startHost(); } };
+$('inviteBtn').onclick = () => { $('invite').hidden = !$('invite').hidden; };
+$('right').onclick = () => { const c = current(); if (c) { c.p.score++; newRound(); } };
+$('wrong').onclick = () => { const c = current(); if (c) { H.out.push(c.p); release(); } };
+$('next').onclick = newRound;
+$('reset').onclick = resetQuestion;
+$('open').onclick = () => { H.open = !H.open; saveHost(); render(); };
+twoTap($('resetGame'), 'Alle Punkte löschen? Nochmal tippen', () => {
+  for (const p of H.players.values()) p.score = 0;
+  H.round = 0; newRound(); scrollTo(0, 0);
+});
+twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
+  for (const p of H.players.values()) send(p.conn, {t: 'end'});
+  const peer = H.peer; clearTimeout(H.timer); H = null; awake = false; store.del('host');
+  setTimeout(() => peer.destroy(), 400);
+  show('home');
+});
+
+/* ---------- Buzzer ---------- */
+let C = null;
+
+function join(code, name, id) {
+  C = {code, name, id: id || rnd(16, LETTERS), peer: null, conn: null, seen: 0, tried: 0, joined: false, st: null, sent: 0};
+  $('homeMsg').textContent = 'Verbinde …'; $('joinBtn').disabled = true;
+  connect();
+}
+function connect() {
+  const c = C;
+  if (c.peer) c.peer.destroy();
+  c.conn = null; c.tried = now();
+  const peer = c.peer = new Peer();
+  const alive = () => C === c && c.peer === peer;
+  peer.on('open', () => {
+    if (!alive() || c.conn) return;
+    const conn = c.conn = peer.connect(PREFIX + c.code, {reliable: true});
+    conn.on('open', () => { if (alive()) { c.seen = now(); send(conn, {t: 'join', id: c.id, name: c.name}); } });
+    conn.on('data', m => { if (alive()) receive(m); });
+    conn.on('close', () => { if (alive()) { c.seen = 0; drawPlay(); retry(0); } });
+    conn.on('error', () => {});
+  });
+  peer.on('error', e => {
+    if (!alive() || e.type !== 'peer-unavailable') return;
+    if (c.joined) setTimeout(() => { if (alive()) retry(0); }, 1500); // Host lädt vielleicht gerade neu
+    else quit('Kein Spiel mit diesem Code gefunden.');
+  });
+}
+// Neu verbinden, wenn nötig und der letzte Versuch mindestens "wait" ms her ist
+function retry(wait) {
+  if (!C || !C.joined || linked() || now() - C.tried < wait) return;
+  if (C.st.s === 'free') C.sent = 0; // Druck kam evtl. nicht an: nochmal erlauben
+  connect();
+}
+// Sofort nach Bildschirmsperre oder Netzwechsel, nicht erst beim nächsten Takt
+document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(1000); });
+addEventListener('online', () => retry(1000));
+function receive(m) {
+  if (!m || typeof m !== 'object') return;
+  C.seen = now();
+  if (m.t === 'ping') return send(C.conn, {t: 'pong', h: m.h, c: now()});
+  if (m.t === 'kick') return quit('Der Host hat dich aus dem Spiel entfernt.');
+  if (m.t === 'end') return quit('Der Host hat das Spiel beendet.');
+  if (m.t !== 'state') return;
+  if (!C.joined) {
+    C.joined = true; awake = true; keepAwake();
+    store.set('client', {code: C.code, name: C.name, id: C.id});
+    try { localStorage.setItem('buzzer-name', C.name); } catch {}
+    $('homeMsg').textContent = ''; $('joinBtn').disabled = false;
+    $('me').textContent = C.name; show('play');
+  }
+  const wasTurn = C.st && C.st.s === 'turn';
+  C.st = m;
+  if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
+  if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
+  drawPlay();
+}
+const linked = () => C.conn && C.conn.open && now() - C.seen < DEAD;
+function drawPlay() {
+  if (!C || !C.joined) return;
+  const s = C.st, ok = linked(), pressed = C.sent === s.key;
+  $('score').textContent = s.score;
+  $('buzz').disabled = !ok || !s.open || s.s !== 'free' || pressed;
+  $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
+    : s.s === 'turn' ? 'Du bist dran!'
+    : s.s === 'wrong' ? 'Leider falsch'
+    : s.s === 'wait' ? `Platz ${s.pos}. ${s.cur} ist dran`
+    : pressed ? 'Gedrückt!'
+    : s.cur ? `${s.cur} ist dran` : !s.open ? 'Warte auf Freigabe' : s.again ? 'Neu buzzern!' : 'Bereit!';
+  document.body.classList.toggle('turn', ok && s.s === 'turn');
+  $('play').classList.toggle('turn', ok && s.s === 'turn');
+}
+function press() {
+  if (!C || !C.st || $('buzz').disabled) return;
+  send(C.conn, {t: 'buzz', c: now(), k: C.st.key});
+  C.sent = C.st.key;
+  if (navigator.vibrate) navigator.vibrate(60);
+  drawPlay();
+}
+function quit(msg) {
+  const peer = C && C.peer; C = null; awake = false;
+  store.del('client');
+  if (peer) peer.destroy();
+  document.body.classList.remove('turn'); $('play').classList.remove('turn');
+  $('joinBtn').disabled = false; $('homeMsg').textContent = msg || '';
+  show('home');
+}
+// pointerdown statt click: zählt beim Berühren, nicht erst beim Loslassen
+$('buzz').addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+$('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
+$('play').addEventListener('contextmenu', e => e.preventDefault());
+twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());
+setInterval(() => {
+  if (!C) return;
+  if (C.joined) drawPlay();
+  if (C.joined) retry(6000);
+  else if (!linked() && now() - C.tried > 15000) {
+    quit('Verbindung klappt nicht. Prüfe das Internet oder versuche es mit mobilen Daten statt WLAN.');
+  }
+}, 1000);
+
+/* ---------- Start ---------- */
+function libsOk() {
+  const ok = typeof Peer !== 'undefined' && typeof qrcode !== 'undefined';
+  if (!ok) $('homeMsg').textContent = 'Die Seite wurde nicht vollständig geladen. Prüfe das Internet und lade sie neu.';
+  return ok;
+}
+$('joinForm').onsubmit = e => {
+  e.preventDefault();
+  const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim();
+  if (code.length !== 4 || !name) { $('homeMsg').textContent = 'Bitte vierstelligen Code und Namen eingeben.'; return; }
+  if (libsOk()) join(code, name);
+};
+const fromHash = () => {
+  const m = location.hash.match(/^#([A-Za-z]{4})$/);
+  if (m) $('code').value = m[1].toUpperCase();
+  return m && m[1].toUpperCase();
+};
+addEventListener('hashchange', fromHash);
+try { $('name').value = localStorage.getItem('buzzer-name') || ''; } catch {}
+const linkCode = fromHash(), oldHost = store.get('host'), oldClient = store.get('client');
+if (oldHost && libsOk()) startHost(oldHost);                       // Host hat neu geladen
+else if (oldClient && (!linkCode || linkCode === oldClient.code) && libsOk()) join(oldClient.code, oldClient.name, oldClient.id);
+}
+</script>
+</body>
+</html>
