@@ -1,8 +1,8 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=8';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=8';
-import {drawBoard} from './quiz.js?v=8';
-import {paint, winsText, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=8';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=9';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=9';
+import {drawBoard} from './quiz.js?v=9';
+import {paint, winsText, spin, drawPodium, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=9';
 
 let V = null;
 
@@ -66,6 +66,7 @@ function draw(m) {
   const lobby = !!z && z.phase === 'lobby';
   $('viewPlain').hidden = !!z && !lobby;
   $('viewPodium').hidden = !end; $('viewSum').hidden = !end;
+  watchDouble(V, z && z.phase === 'board' ? z.fac : 0);
   if (end) drawPodium($('viewPodium'), m.players);
   if (end && !V.party) confetti();
   if (!end && V.party) stopConfetti();
@@ -102,7 +103,7 @@ function quit(msg) {
   const link = V && V.link;
   toHost({t: 'bye'});
   if (V && V.stop) V.stop();
-  V = null; stayAwake(false); stopConfetti(); store.del('view2');
+  V = null; stayAwake(false); stopConfetti(); stopDouble(); store.del('view2');
   if (link) link.close();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('homeMsg').textContent = msg || '';

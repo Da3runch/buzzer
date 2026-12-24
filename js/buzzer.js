@@ -1,7 +1,7 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=8';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=8';
-import {paint, winsText, confetti, stopConfetti} from './effekte.js?v=8';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=9';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=9';
+import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=9';
 
 let C = null;
 
@@ -59,7 +59,8 @@ function receive(m, at) {
   paint($('play'), m.col);
   if (m.won && !wasEnd) confetti();
   if (!m.rank && wasEnd) stopConfetti(); // neue Runde
-  if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
+  if (watchDouble(C, m.fac)) vibrate([50, 50, 50, 50, 200]);
+  if (m.s === 'turn' && !wasTurn) vibrate([80, 60, 160]);
   drawPlay();
 }
 const linked = () => C.link && C.link.up && C.seen > 0 && now() - C.seen < DEAD;
@@ -72,6 +73,7 @@ function drawPlay() {
   $('buzz').hidden = !!s.rank; $('place').hidden = !s.rank;
   $('place').textContent = s.rank ? `${s.rank}.` : '';
   $('buzz').disabled = !ok || !s.open || s.s !== 'free' || pressed;
+  $('buzz').classList.toggle('sent', ok && pressed && (s.s === 'free' || s.s === 'turn')); // bleibt gedrückt und farbig
   $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
     : s.rank ? (s.won ? 'Gewonnen!' : `Platz ${s.rank} von ${s.of}`)
     : s.s === 'turn' ? 'Du bist dran!'
@@ -82,18 +84,22 @@ function drawPlay() {
   document.body.classList.toggle('turn', ok && s.s === 'turn');
   $('play').classList.toggle('turn', ok && s.s === 'turn');
 }
+// Android vibriert. iPhones können das im Browser nicht, dort hilft der Schalter in initBuzzer.
+const vibrate = pattern => { if (navigator.vibrate) navigator.vibrate(pattern); };
 function press() {
   if (!C || !C.st || $('buzz').disabled) return;
   C.at = now();
   toHost({t: 'buzz', c: C.at, k: C.st.key});
   C.sent = C.st.key;
-  if (navigator.vibrate) navigator.vibrate(60);
+  vibrate(90);
+  const ring = document.createElement('i'); // Welle rund um den Buzzer
+  ring.className = 'ring'; $('press').append(ring); setTimeout(() => ring.remove(), 600);
   drawPlay();
 }
 function quit(msg) {
   const link = C && C.link;
   toHost({t: 'bye'});
-  C = null; stayAwake(false); stopConfetti();
+  C = null; stayAwake(false); stopConfetti(); stopDouble();
   store.del('client2');
   if (link) link.close();
   document.body.classList.remove('turn'); $('play').classList.remove('turn');
@@ -108,6 +114,12 @@ export function initBuzzer() {
   addEventListener('online', () => retry(4000));
   // pointerdown statt click: zählt beim Berühren, nicht erst beim Loslassen
   $('buzz').addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+  // iPhone: Nur ein echter Fingertipp auf einen Schalter von Apple löst ein kurzes Ticken aus (inoffiziell, kann entfallen).
+  // Deshalb liegt dort ein unsichtbarer Schalter über dem Buzzer. Gebuzzert wird trotzdem schon beim Berühren.
+  if (!navigator.vibrate && 'switch' in HTMLInputElement.prototype) {
+    $('tap').hidden = false;
+    $('tap').addEventListener('pointerdown', press);
+  }
   $('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
   $('play').addEventListener('contextmenu', e => e.preventDefault());
   twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());

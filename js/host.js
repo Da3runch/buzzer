@@ -1,9 +1,9 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=8';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=8';
-import {openEditor} from './editor.js?v=8';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled, loadQuestions, saveQuestions, newLobby, between} from './quiz.js?v=8';
-import {paint, freeColor, spin, ranking, winsText, drawPodium, confetti, stopConfetti} from './effekte.js?v=8';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=9';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=9';
+import {openEditor} from './editor.js?v=9';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled, loadQuestions, saveQuestions, newLobby, between} from './quiz.js?v=9';
+import {paint, freeColor, spin, ranking, winsText, drawPodium, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=9';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -20,6 +20,16 @@ function beep() {
     const o = audio.createOscillator();
     o.type = 'square'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + .7);
   }
+}
+function fanfare() { // aufsteigende Töne, wenn sich die Punkte verdoppeln
+  if (!audio) return;
+  audio.resume().catch(() => {});
+  [523, 659, 784, 1047].forEach((f, i) => {
+    const t = audio.currentTime + i * .11, len = i === 3 ? .5 : .12, o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'square'; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(.16, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.start(t); o.stop(t + len);
+  });
 }
 function unlockAudio() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume().catch(() => {}); } catch {}
@@ -275,6 +285,7 @@ function answer(right) {
   else if (z) finish(c.p);
   else newRound();
 }
+const boardFactor = () => H.quiz && H.quiz.phase === 'board' ? factor(H.quiz) : 0;
 function renderQuiz() {
   const z = H.quiz, phase = z ? z.phase : '';
   const end = phase === 'end';
@@ -291,6 +302,7 @@ function renderQuiz() {
   if (end && !H.party) confetti();
   if (!end && H.party) stopConfetti();
   H.party = end;
+  if (watchDouble(H, boardFactor())) fanfare();
   $('answerRow').hidden = !!z && phase !== 'question';
   $('solve').hidden = phase !== 'question';
   $('toBoard').hidden = phase !== 'solved';
@@ -396,7 +408,7 @@ function sendStates() {
     to[p.conn.id] = {score: p.score, col: p.col, rank: places ? places.find(x => x.id === p.id).rank : 0, of: H.players.size, ...(H.quiz && {...session(p), won: wonRound(p)}), s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1};
   }
   // Eine Nachricht für alle, jedes Handy sucht sich seinen Eintrag heraus
-  if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: isOpen(), to});
+  if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: isOpen(), fac: boardFactor(), to});
   sendBoard();
 }
 // Knöpfe und Takt, wird einmal von main.js aufgerufen
@@ -447,7 +459,7 @@ export function initHost() {
   });
   twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
     menu.close();
-    stopRoll(); hideFileMsg(); stopConfetti();
+    stopRoll(); hideFileMsg(); stopConfetti(); stopDouble();
     sendAll({t: 'end'});
     const link = H.link;
     if (link) setTimeout(() => { link.send('all', {t: 'end'}); link.close(); }, 700); // zur Sicherheit zweimal

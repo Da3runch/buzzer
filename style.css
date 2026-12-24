@@ -117,7 +117,7 @@ body.turn{background:var(--green)}
 #session{color:var(--mut)}
 #status{font-size:30px;font-weight:900;line-height:1.15;text-align:center;min-height:2.3em;display:grid;place-content:center;overflow-wrap:anywhere}
 #pad{flex:1;display:grid;place-items:center}
-#buzz{width:min(78vw,52vh,420px);aspect-ratio:1;min-height:0;border-radius:50%;background:radial-gradient(circle at 38% 28%,#fff7,#fff0 55%),var(--p,var(--hot));color:var(--pt,#fff);box-shadow:0 20px 0 var(--pd,#a3123a),0 20px 0 14px var(--deep);font-size:clamp(34px,11vw,58px);font-weight:900;touch-action:none;margin-bottom:36px}
+#buzz{width:min(78vw,52vh,420px);aspect-ratio:1;min-height:0;border-radius:50%;background:radial-gradient(circle at 38% 28%,#fff7,#fff0 55%),var(--p,var(--hot));color:var(--pt,#fff);box-shadow:0 20px 0 var(--pd,#a3123a),0 20px 0 14px var(--deep);font-size:clamp(34px,11vw,58px);font-weight:900;touch-action:none}
 #buzz:not(:disabled):active{transform:translateY(13px);box-shadow:0 7px 0 var(--pd,#a3123a),0 7px 0 14px var(--deep)}
 #buzz:disabled{opacity:1;filter:grayscale(.65) brightness(.7)}
 #place{font-size:min(56vw,34vh);font-weight:900;line-height:1}
@@ -181,3 +181,27 @@ body.turn{background:var(--green)}
 #dock #solve{padding:6px 8px}
 #open i{width:46px}
 #open[aria-checked=true] i::after{transform:translateX(16px)}
+
+/* Feedback beim Buzzern */
+#press{position:relative;margin-bottom:36px}
+#buzz{display:block;transition:transform .06s,box-shadow .06s}
+#buzz.sent{filter:none;transform:translateY(13px);box-shadow:0 7px 0 var(--pd,#a3123a),0 7px 0 14px var(--deep)}
+#tap{position:absolute;inset:0;border-radius:50%;touch-action:none;overflow:hidden}
+#tap input{position:absolute;opacity:0;width:60px;min-height:0;pointer-events:none}
+.ring{position:absolute;inset:0;border-radius:50%;border:10px solid var(--p,var(--hot));pointer-events:none;animation:ring .6s ease-out forwards}
+@keyframes ring{from{transform:scale(1.02);opacity:1}to{transform:scale(1.5);opacity:0}}
+
+/* Effekt: ab jetzt doppelte Punkte */
+.double{position:fixed;inset:0;z-index:8;display:grid;place-content:center;justify-items:center;overflow:hidden;pointer-events:none;background:#14181fe0;color:var(--yel);text-align:center;animation:fade 2.6s both}
+.double strong{position:relative;font-size:min(46vmin,60vw);font-weight:900;line-height:1;text-shadow:.03em .03em 0 var(--hot),.06em .06em 0 var(--acc)}
+.double span{position:relative;font-size:clamp(28px,8vmin,110px);font-weight:900;color:var(--ink)}
+.rays{position:absolute;left:50%;top:50%;width:200vmax;height:200vmax;margin:-100vmax;background:repeating-conic-gradient(#ff2e6338 0 12deg,#08d9d61f 12deg 24deg)}
+@keyframes fade{0%,100%{opacity:0}8%,85%{opacity:1}}
+@media (prefers-reduced-motion:no-preference){
+  .double strong{animation:pop .7s cubic-bezier(.2,1.6,.4,1) both}
+  .double span{animation:pop .5s .35s cubic-bezier(.2,1.6,.4,1) both}
+  .rays{animation:turn 9s linear infinite}
+}
+@media (prefers-reduced-motion:reduce){.ring{display:none}}
+@keyframes pop{from{transform:scale(.1) rotate(-14deg);opacity:0}}
+@keyframes turn{to{transform:rotate(1turn)}}

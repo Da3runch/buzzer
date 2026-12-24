@@ -1,6 +1,6 @@
 // Editor: Kategorien, Fragen und Antworten eingeben, als Datei sichern und laden
-import {$, show, twoTap} from './main.js?v=8';
-import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=8';
+import {$, show, twoTap} from './main.js?v=9';
+import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=9';
 
 let data = null, tab = 0, back = null; // back: wohin "Fertig" führt, sonst zur Startseite
 

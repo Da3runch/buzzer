@@ -94,3 +94,24 @@ export function confetti() {
   };
   requestAnimationFrame(frame);
 }
+
+/* ---------- Doppelte Punkte ---------- */
+let double = null;
+export function stopDouble() { if (double) double.remove(); double = null; }
+// fac: 1 oder 2, solange die Tafel zu sehen ist, sonst 0. Zeigt den Effekt nur beim Wechsel von 1 auf 2,
+// also nicht nach einem Neuladen mitten in der zweiten Hälfte. Gibt zurück, ob er gestartet ist.
+// who: das Spielobjekt der Ansicht, es merkt sich den letzten Wert.
+export function watchDouble(who, fac) {
+  if (!fac) { stopDouble(); return false; } // Frage wurde gewählt: nicht verdecken
+  const start = who.fac === 1 && fac === 2;
+  who.fac = fac;
+  if (fac === 1) stopDouble();
+  if (!start) return false;
+  stopDouble();
+  const d = double = el('div', 'double');
+  d.setAttribute('aria-hidden', 'true');
+  d.append(el('i', 'rays'), el('strong', '', '×2'), el('span', '', 'Doppelte Punkte!'));
+  document.body.append(d);
+  setTimeout(() => { if (double === d) stopDouble(); }, 2600);
+  return true;
+}

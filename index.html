@@ -5,7 +5,7 @@
 <title>Buzzer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#252a34">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <main id="home">
@@ -100,11 +100,11 @@
   <header class="bar"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></header>
   <div id="points"><p>Punkte: <b id="score">0</b></p><p id="session" hidden></p></div>
   <div id="status" aria-live="polite"></div>
-  <div id="pad"><button id="buzz" disabled>BUZZ</button><div id="place" hidden></div></div>
+  <div id="pad"><div id="press"><button id="buzz" disabled>BUZZ</button><label id="tap" aria-hidden="true" hidden><input type="checkbox" switch tabindex="-1"></label></div><div id="place" hidden></div></div>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script type="module" src="js/main.js?v=8"></script>
+<script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
