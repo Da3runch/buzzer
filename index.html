@@ -295,7 +295,7 @@ function release() { // Buzzer freigeben
   saveHost(); render();
 }
 function resetQuestion() { H.out = []; release(); }             // gleiche Runde, alle dürfen wieder
-function newRound() { H.round++; H.open = false; resetQuestion(); } // neue Frage startet gesperrt
+function newRound() { H.round++; resetQuestion(); }              // Freigabe-Schalter bleibt, wie er ist
 function item(text, info, cls) {
   const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
   b.textContent = text; s.textContent = info; li.className = cls; li.append(b, s);
