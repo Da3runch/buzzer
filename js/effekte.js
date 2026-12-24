@@ -35,6 +35,7 @@ export function ranking(players) {
   return players.map(p => ({name: p.name, score: p.score, col: p.col, id: p.id, rank: 1 + players.filter(x => x.score > p.score).length}))
     .sort((a, b) => a.rank - b.rank);
 }
+export const winsText = n => n === 1 ? '1 Sieg' : `${n} Siege`; // gewonnene Runden
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   e.className = cls; e.textContent = text || '';

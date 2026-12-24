@@ -1,7 +1,7 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=6';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=6';
-import {paint, confetti, stopConfetti} from './effekte.js?v=6';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=7';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=7';
+import {paint, winsText, confetti, stopConfetti} from './effekte.js?v=7';
 
 let C = null;
 
@@ -57,7 +57,7 @@ function receive(m, at) {
   C.st = m = {...m, ...mine};
   if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
   paint($('play'), m.col);
-  if (m.rank === 1 && !wasEnd) confetti();
+  if (m.won && !wasEnd) confetti();
   if (!m.rank && wasEnd) stopConfetti(); // neue Runde
   if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
   drawPlay();
@@ -67,11 +67,13 @@ function drawPlay() {
   if (!C || !C.joined) return;
   const s = C.st, ok = linked(), pressed = C.sent === s.key;
   $('score').textContent = s.score;
+  $('session').hidden = s.total === undefined; // nur im Quiz
+  $('session').textContent = s.total === undefined ? '' : `Gesamt ${s.total}, ${winsText(s.wins)}`;
   $('buzz').hidden = !!s.rank; $('place').hidden = !s.rank;
   $('place').textContent = s.rank ? `${s.rank}.` : '';
   $('buzz').disabled = !ok || !s.open || s.s !== 'free' || pressed;
   $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
-    : s.rank ? (s.rank === 1 ? 'Gewonnen!' : `Platz ${s.rank} von ${s.of}`)
+    : s.rank ? (s.won ? 'Gewonnen!' : `Platz ${s.rank} von ${s.of}`)
     : s.s === 'turn' ? 'Du bist dran!'
     : s.s === 'wrong' ? 'Leider falsch'
     : s.s === 'wait' ? `Platz ${s.pos}. ${s.cur} ist dran`

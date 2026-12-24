@@ -126,9 +126,13 @@ textarea{resize:vertical}
 .s1 .block{height:var(--h)}.s2 .block{height:calc(var(--h)*.74)}.s3 .block{height:calc(var(--h)*.56)}
 .rest li{border:0;justify-content:center}
 .rest b{flex:0 1 auto}
-#viewPodium{flex:1;min-height:0;align-content:safe end;--h:44vh;font-size:clamp(18px,4vmin,54px);overflow:auto}
+#viewPodium{flex:1;min-height:0;align-content:safe end;--h:32vh;font-size:clamp(18px,4vmin,54px);overflow:auto}
 #viewPodium .rest{display:flex;flex-wrap:wrap;justify-content:center;gap:1vmin 3vmin;font-size:.7em}
 #viewPodium .rest li{min-height:0}
 .confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9}
 @media (prefers-reduced-motion:no-preference){.step{animation:rise .6s ease-out backwards}.s3{animation-delay:.2s}.s2{animation-delay:.8s}.s1{animation-delay:1.4s}}
 @keyframes rise{from{transform:translateY(60px);opacity:0}}
+/* Gesamtstand */
+li span small{display:block;text-align:right}
+#viewPlayers small{display:block;font-size:clamp(12px,2vmin,26px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewSum{text-align:center;font-size:clamp(17px,3vmin,40px)}

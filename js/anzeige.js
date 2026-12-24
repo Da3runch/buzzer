@@ -1,8 +1,8 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=6';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=6';
-import {drawBoard} from './quiz.js?v=6';
-import {paint, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=6';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=7';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=7';
+import {drawBoard} from './quiz.js?v=7';
+import {paint, winsText, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=7';
 
 let V = null;
 
@@ -65,7 +65,7 @@ function draw(m) {
   const end = !!z && z.phase === 'end', roll = V.stop || m.roll ? V.now : null; // roll: Name, auf dem die Auslosung steht
   const lobby = !!z && z.phase === 'lobby';
   $('viewPlain').hidden = !!z && !lobby;
-  $('viewPodium').hidden = !end; $('viewPlayers').hidden = end;
+  $('viewPodium').hidden = !end; $('viewSum').hidden = !end;
   if (end) drawPodium($('viewPodium'), m.players);
   if (end && !V.party) confetti();
   if (!end && V.party) stopConfetti();
@@ -91,9 +91,10 @@ function draw(m) {
   if (!$('viewPlain').hidden) {
     $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : lobby ? 'Gleich geht’s los!' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
   }
-  $('viewPlayers').replaceChildren(...m.players.map(p => {
+  $('viewPlayers').replaceChildren(...(end ? [...m.players].sort((a, b) => b.total - a.total) : m.players).map(p => {
     const d = el('div', [m.cur === p.name ? 'cur' : '', (roll ? roll.name === p.name && roll.col === p.col : p.ch) ? 'ch' : '', p.on ? '' : 'off', m.out.includes(p.name) ? 'out' : '', `p${p.col}`].join(' '), '');
-    d.append(el('b', '', p.name), el('span', '', p.score));
+    d.append(el('b', '', p.name), el('span', '', end ? p.total : p.score)); // nach der Runde zählt der Gesamtstand
+    if (z) d.append(el('small', '', end ? winsText(p.wins) : `Gesamt ${p.total}, ${winsText(p.wins)}`));
     return d;
   }));
 }

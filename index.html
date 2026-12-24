@@ -5,7 +5,7 @@
 <title>Buzzer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffd021">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <main id="home">
@@ -53,12 +53,6 @@
     <input type="file" id="hostFile" accept=".json,application/json" hidden>
     <p class="msg" id="fileMsg" role="alert" hidden></p>
   </section>
-  <section class="card" id="newCard" hidden>
-    <h2>Was passiert mit den Punkten?</h2>
-    <button class="main" id="newKeep">Punkte behalten</button>
-    <button class="main" id="newZero">Bei 0 anfangen</button>
-    <button id="newCancel">Abbrechen</button>
-  </section>
   <section id="stage" aria-live="assertive"><div id="first"></div><p id="sub"></p></section>
   <button id="open" role="switch" aria-checked="false">Frage freigegeben<i aria-hidden="true"></i></button>
   <div class="row" id="answerRow"><button class="ok" id="right">Richtig</button><button class="no" id="wrong">Falsch</button></div>
@@ -67,8 +61,10 @@
   <button id="undo" hidden>Rückgängig</button>
   <div class="row" id="roundRow"><button id="reset">Frage zurücksetzen</button><button id="next">Neue Runde</button></div>
   <section class="card" id="orderCard"><h2>Reihenfolge</h2><ol id="order"></ol></section>
-  <section class="card"><h2>Mitspieler</h2><ul id="players"></ul></section>
+  <section class="card"><h2 id="playersHead">Mitspieler</h2><ul id="players"></ul></section>
   <button id="stopRound" hidden>Runde vorzeitig beenden</button>
+  <button id="restartRound" hidden>Runde neu beginnen</button>
+  <button id="resetSession" hidden>Gesamtstand zurücksetzen</button>
   <button id="resetGame">Spiel zurücksetzen</button>
   <button class="link" id="endBtn">Spiel beenden</button>
 </main>
@@ -94,6 +90,7 @@
   <div class="podium" id="viewPodium" hidden></div>
   <p id="viewDouble">Doppelte Punkte!</p>
   <div id="viewBuzz" aria-live="polite"></div>
+  <h2 id="viewSum" hidden>Gesamtstand</h2>
   <div id="viewPlayers"></div>
   <div class="row top" id="viewFoot"><span>Mitspielen mit Code <b id="viewCode"></b></span><span><button class="link" id="viewFull">Vollbild</button><button class="link" id="viewLeave">Schließen</button></span></div>
 </main>
@@ -101,12 +98,13 @@
 <main id="play" hidden>
   <div class="row top"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></div>
   <p>Punkte: <b id="score">0</b></p>
+  <p id="session" hidden></p>
   <div id="status" aria-live="polite"></div>
   <div id="pad"><button id="buzz" disabled>BUZZ</button><div id="place" hidden></div></div>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

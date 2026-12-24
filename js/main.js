@@ -2,13 +2,13 @@
 // host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
 // tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=6" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=7" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=6';
-import {initHost, startHost} from './host.js?v=6';
-import {initBuzzer, join} from './buzzer.js?v=6';
-import {initAnzeige, watch} from './anzeige.js?v=6';
-import {initEditor, openEditor} from './editor.js?v=6';
+import {CODE} from './verbindung.js?v=7';
+import {initHost, startHost} from './host.js?v=7';
+import {initBuzzer, join} from './buzzer.js?v=7';
+import {initAnzeige, watch} from './anzeige.js?v=7';
+import {initEditor, openEditor} from './editor.js?v=7';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);
