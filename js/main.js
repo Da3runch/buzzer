@@ -1,0 +1,63 @@
+// Start der App und gemeinsame Helfer.
+// host.js und buzzer.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
+// tun sie beim Laden selbst nichts, sondern erst in initHost() und initBuzzer().
+//
+// Nach einer Änderung an CSS oder JS: alle "?v=1" in index.html und js/ gemeinsam hochzählen,
+// sonst mischen Browser alte und neue Dateien.
+import {CODE} from './verbindung.js?v=1';
+import {initHost, startHost} from './host.js?v=1';
+import {initBuzzer, join} from './buzzer.js?v=1';
+
+/* ---------- Helfer ---------- */
+export const $ = id => document.getElementById(id);
+export const store = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { sessionStorage.removeItem(k); } catch {} }
+};
+export const show = id => { for (const m of ['home', 'host', 'play']) $(m).hidden = m !== id; };
+
+// Bildschirm anlassen (nur über HTTPS verfügbar)
+let awake = false;
+const keepAwake = async () => {
+  if (awake && document.visibilityState === 'visible') try { await navigator.wakeLock.request('screen'); } catch {}
+};
+export function stayAwake(on) { awake = on; keepAwake(); }
+
+// Zweimal tippen statt Rückfrage-Dialog
+export function twoTap(btn, ask, fn) {
+  const text = btn.textContent; let armed = false;
+  btn.onclick = () => {
+    if (armed) { armed = false; btn.textContent = text; return fn(); }
+    armed = true; btn.textContent = ask;
+    setTimeout(() => { armed = false; btn.textContent = text; }, 2500);
+  };
+}
+
+/* ---------- Start ---------- */
+function libsOk() {
+  const ok = typeof mqtt !== 'undefined' && typeof qrcode !== 'undefined';
+  if (!ok) $('homeMsg').textContent = 'Die Seite wurde nicht vollständig geladen. Prüfe das Internet und lade sie neu.';
+  return ok;
+}
+document.addEventListener('visibilitychange', keepAwake);
+initHost();
+initBuzzer();
+$('hostBtn').onclick = () => { if (libsOk()) startHost(); };
+$('joinForm').onsubmit = e => {
+  e.preventDefault();
+  const code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''), name = $('name').value.trim();
+  if (!CODE.test(code) || !name) { $('homeMsg').textContent = 'Bitte den 10-stelligen Code und einen Namen eingeben.'; return; }
+  if (libsOk()) join(code, name);
+};
+const fromHash = () => {
+  const code = location.hash.slice(1).toUpperCase();
+  if (!CODE.test(code)) return null;
+  $('code').value = code.slice(0, 5) + '-' + code.slice(5);
+  return code;
+};
+addEventListener('hashchange', fromHash);
+try { $('name').value = localStorage.getItem('buzzer-name') || ''; } catch {}
+const linkCode = fromHash(), oldHost = store.get('host2'), oldClient = store.get('client2');
+if (oldHost && libsOk()) startHost(oldHost);                       // Host hat neu geladen
+else if (oldClient && (!linkCode || linkCode === oldClient.code) && libsOk()) join(oldClient.code, oldClient.name, oldClient.id);

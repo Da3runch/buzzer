@@ -1,0 +1,63 @@
+// Verschlüsselte Verbindung über den Vermittlungsserver (HiveMQ).
+// Aus dem Spielcode entstehen der Kanalname und der Schlüssel (PBKDF2, AES-GCM).
+// Der Code selbst wird nie gesendet.
+
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt'; // öffentlicher Vermittlungsserver, sieht nur Verschlüsseltes
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // 32 Zeichen, ohne I, O, 0 und 1 (Verwechslung)
+export const CODE = /^[A-HJ-NP-Z2-9]{10}$/;                 // 10 Zeichen = 50 Bit
+export const DEAD = 8000;                           // ms ohne Lebenszeichen = getrennt
+export const now = () => performance.now();
+export const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETTERS[b & 31]).join('');
+
+const enc = new TextEncoder(), dec = new TextDecoder(), keyCache = {};
+export const secrets = code => keyCache[code] = keyCache[code] || (async () => {
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    {name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('buzzer-runde-v2'), iterations: 300000}, base, 512));
+  return {
+    topic: 'bz2/' + Array.from(bits.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('') + '/',
+    key: await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt', 'decrypt'])
+  };
+})();
+// Fortlaufende Nummer, auch über Neuladen hinweg: alte Nachrichten lassen sich nicht erneut einspielen
+let lastStamp = 0;
+const stamp = () => lastStamp = Math.max(lastStamp + 1, Date.now());
+
+export function openLink({topic, key}, subs, on) {
+  const client = mqtt.connect(BROKER, {clientId: 'bz' + rnd(18), clean: true, keepalive: 15, reconnectPeriod: 1000,
+    connectTimeout: 8000, resubscribe: false, queueQoSZero: false});
+  let out = Promise.resolve(), inn = Promise.resolve(), closed = false;
+  const link = {
+    up: false,
+    send(sub, msg) {
+      if (!link.up || closed) return;
+      const plain = enc.encode(JSON.stringify({...msg, n: stamp()})), to = topic + sub;
+      out = out.then(async () => {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const box = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: enc.encode(to)}, key, plain));
+        const data = new Uint8Array(12 + box.length);
+        data.set(iv); data.set(box, 12);
+        client.publish(to, data);
+      }).catch(() => {});
+    },
+    close() { closed = true; link.up = false; out.then(() => setTimeout(() => client.end(true), 300)); }
+  };
+  client.on('connect', () => client.subscribe(subs.map(x => topic + x), err => {
+    if (closed || err) return;
+    link.up = true; on.up();
+  }));
+  client.on('close', () => { if (!closed && link.up) { link.up = false; on.down(); } });
+  client.on('error', () => {});
+  client.on('message', (to, data) => {
+    const at = now(); // Ankunft vor dem Entschlüsseln festhalten
+    inn = inn.then(async () => {
+      let m;
+      try {
+        m = JSON.parse(dec.decode(await crypto.subtle.decrypt(
+          {name: 'AES-GCM', iv: data.slice(0, 12), additionalData: enc.encode(to)}, key, data.slice(12))));
+      } catch { return; } // fremd oder verfälscht
+      if (!closed && m && typeof m === 'object' && Number.isFinite(m.n)) on.msg(m, at);
+    }).catch(e => console.error(e));
+  });
+  return link;
+}

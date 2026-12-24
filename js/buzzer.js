@@ -1,0 +1,113 @@
+// Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
+import {DEAD, now, rnd, secrets, openLink} from './verbindung.js?v=1';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=1';
+
+let C = null;
+
+export function join(code, name, id) {
+  C = {code, name, id: id || rnd(16), link: null, conn: '', seen: 0, tried: 0, joined: false, st: null, sent: 0, at: 0, n: {}};
+  $('homeMsg').textContent = 'Verbinde …'; $('joinBtn').disabled = true;
+  connect();
+}
+const toHost = msg => { if (C && C.link) C.link.send('h', {...msg, f: C.conn}); };
+const hello = () => toHost({t: 'join', id: C.id, name: C.name});
+async function connect() {
+  const c = C;
+  c.tried = now();
+  const sec = await secrets(c.code);
+  if (C !== c) return;
+  if (c.link) c.link.close();
+  c.conn = rnd(16);
+  const link = c.link = openLink(sec, ['all', 'c/' + c.conn], {
+    up() { if (C === c && c.link === link) hello(); },
+    down() { if (C === c && c.link === link) { c.seen = 0; drawPlay(); } },
+    msg(m, at) { if (C === c && c.link === link) receive(m, at); }
+  });
+}
+// Neu verbinden, wenn nötig und der letzte Versuch mindestens "wait" ms her ist
+function retry(wait) {
+  if (!C || !C.joined || linked() || now() - C.tried < wait) return;
+  if (C.st.s === 'free') C.sent = 0; // Druck kam evtl. nicht an: nochmal erlauben
+  connect();
+}
+function receive(m, at) {
+  if (m.n <= C.n[m.t]) return; // je Art, denn Kanäle können sich überholen
+  C.n[m.t] = m.n;
+  if (m.t === 'hello') return hello(); // Host ist (wieder) da
+  if (m.t === 'ping') {
+    if (C.joined && C.seen) C.seen = at;
+    return toHost({t: 'pong', h: m.h, c: at});
+  }
+  if (m.t === 'kick') return quit('Der Host hat dich aus dem Spiel entfernt.');
+  if (m.t === 'end') return quit('Der Host hat das Spiel beendet.');
+  if (m.t !== 'state') return;
+  C.seen = at;
+  if (!C.joined) {
+    C.joined = true; stayAwake(true);
+    store.set('client2', {code: C.code, name: C.name, id: C.id});
+    try { localStorage.setItem('buzzer-name', C.name); } catch {}
+    $('homeMsg').textContent = ''; $('joinBtn').disabled = false;
+    $('me').textContent = C.name; show('play');
+  }
+  const wasTurn = C.st && C.st.s === 'turn';
+  C.st = m;
+  if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
+  if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
+  drawPlay();
+}
+const linked = () => C.link && C.link.up && C.seen > 0 && now() - C.seen < DEAD;
+function drawPlay() {
+  if (!C || !C.joined) return;
+  const s = C.st, ok = linked(), pressed = C.sent === s.key;
+  $('score').textContent = s.score;
+  $('buzz').disabled = !ok || !s.open || s.s !== 'free' || pressed;
+  $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
+    : s.s === 'turn' ? 'Du bist dran!'
+    : s.s === 'wrong' ? 'Leider falsch'
+    : s.s === 'wait' ? `Platz ${s.pos}. ${s.cur} ist dran`
+    : pressed ? 'Gedrückt!'
+    : s.cur ? `${s.cur} ist dran` : !s.open ? 'Warte auf Freigabe' : s.again ? 'Neu buzzern!' : 'Bereit!';
+  document.body.classList.toggle('turn', ok && s.s === 'turn');
+  $('play').classList.toggle('turn', ok && s.s === 'turn');
+}
+function press() {
+  if (!C || !C.st || $('buzz').disabled) return;
+  C.at = now();
+  toHost({t: 'buzz', c: C.at, k: C.st.key});
+  C.sent = C.st.key;
+  if (navigator.vibrate) navigator.vibrate(60);
+  drawPlay();
+}
+function quit(msg) {
+  const link = C && C.link;
+  toHost({t: 'bye'});
+  C = null; stayAwake(false);
+  store.del('client2');
+  if (link) link.close();
+  document.body.classList.remove('turn'); $('play').classList.remove('turn');
+  $('joinBtn').disabled = false; $('homeMsg').textContent = msg || '';
+  show('home');
+}
+
+// Knöpfe und Takt, wird einmal von main.js aufgerufen
+export function initBuzzer() {
+  // Sofort nach Bildschirmsperre oder Netzwechsel, nicht erst beim nächsten Takt
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retry(1000); });
+  addEventListener('online', () => retry(1000));
+  // pointerdown statt click: zählt beim Berühren, nicht erst beim Loslassen
+  $('buzz').addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+  $('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
+  $('play').addEventListener('contextmenu', e => e.preventDefault());
+  twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());
+  setInterval(() => {
+    if (!C) return;
+    if (C.joined) {
+      drawPlay();
+      // Kam der Druck nicht an? Mit der ursprünglichen Zeit nochmal senden
+      if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent});
+      retry(6000);
+    } else if (now() - C.tried > 12000) {
+      quit(C.link && C.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
+    } else hello();
+  }, 1000);
+}
