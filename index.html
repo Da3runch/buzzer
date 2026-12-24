@@ -4,36 +4,42 @@
 <meta charset="utf-8">
 <title>Buzzer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffd021">
-<link rel="stylesheet" href="style.css?v=7">
+<meta name="theme-color" content="#252a34">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <main id="home">
-  <h1>Buzzer</h1>
-  <svg class="hero" viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="116" rx="96" ry="32" fill="#17130a"/><path d="M28 78v28c0 34 144 34 144 0V78z" fill="#8f0b03"/><ellipse cx="100" cy="76" rx="72" ry="52" fill="#e3170a"/><ellipse cx="76" cy="50" rx="26" ry="12" fill="#ff8b78" transform="rotate(-18 76 50)"/></svg>
+  <div class="brand"><svg class="hero" viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="116" rx="96" ry="32" fill="#434b5c"/><path d="M28 78v28c0 34 144 34 144 0V78z" fill="#a3123a"/><ellipse cx="100" cy="76" rx="72" ry="52" fill="#ff2e63"/><ellipse cx="76" cy="50" rx="26" ry="12" fill="#ffa3b9" transform="rotate(-18 76 50)"/></svg><h1>Buzzer</h1></div>
+  <p class="msg" id="homeMsg" role="alert"></p>
   <form id="joinForm" class="card">
     <h2>Mitspielen</h2>
     <label>Code<input id="code" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
     <label>Dein Name<input id="name" maxlength="20" autocomplete="nickname" required></label>
     <button class="main" id="joinBtn">Beitreten</button>
-    <button type="button" id="viewBtn">Nur als Anzeige für alle öffnen</button>
+    <button type="button" class="link" id="viewBtn">Nur als Anzeige für alle öffnen</button>
   </form>
   <section class="card">
     <h2>Spiel leiten</h2>
-    <button class="main" id="quizBtn">Quiz-Sitzung öffnen</button>
-    <button id="editBtn">Fragen vorbereiten</button>
-    <button id="hostBtn">Nur Buzzer starten</button>
+    <button class="hot" id="quizBtn">Quiz-Sitzung öffnen</button>
+    <div class="row"><button id="editBtn">Fragen vorbereiten</button><button id="hostBtn">Nur Buzzer starten</button></div>
   </section>
-  <p class="msg" id="homeMsg" role="alert"></p>
 </main>
 
 <main id="host" hidden>
-  <div class="row top"><h2 id="roundLine">Runde 1</h2><button class="link" id="inviteBtn">Einladen</button></div>
+  <header class="bar"><h2 id="roundLine">Runde 1</h2><button class="icon" id="undo" aria-label="Rückgängig" title="Rückgängig" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button class="icon" id="menuBtn" aria-label="Menü" title="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></header>
   <p class="msg" id="hostMsg" role="status"></p>
   <section class="card" id="invite">
     <div id="qr"></div>
     <div class="big" id="hostCode"></div>
-    <p style="text-align:center">QR-Code scannen oder Code eingeben</p>
+    <p class="note">QR-Code scannen oder Code eingeben</p>
+  </section>
+  <section class="card podium" id="hostPodium" hidden></section>
+  <section class="card" id="prepCard" hidden>
+    <h2>Fragen für die nächste Runde</h2>
+    <p id="prepInfo"></p>
+    <div class="row"><button id="editInGame">Fragen bearbeiten</button><button id="newFile">Datei laden</button></div>
+    <input type="file" id="hostFile" accept=".json,application/json" hidden>
+    <p class="msg" id="fileMsg" role="alert" hidden></p>
   </section>
   <section class="card" id="quizCard" hidden>
     <div id="hostPick">
@@ -43,43 +49,38 @@
     </div>
     <div id="hostQuestion"><p id="hqTag"></p><p id="hqText"></p><p>Antwort: <b id="hqAnswer"></b></p></div>
   </section>
-  <section class="card podium" id="hostPodium" hidden></section>
-  <section class="card" id="prepCard" hidden>
-    <h2>Fragen für die nächste Runde</h2>
-    <p id="prepInfo"></p>
-    <button class="main" id="startRound">Runde starten</button>
-    <button id="editInGame">Fragen bearbeiten</button>
-    <button id="newFile">Fragen aus Datei laden</button>
-    <input type="file" id="hostFile" accept=".json,application/json" hidden>
-    <p class="msg" id="fileMsg" role="alert" hidden></p>
-  </section>
   <section id="stage" aria-live="assertive"><div id="first"></div><p id="sub"></p></section>
-  <button id="open" role="switch" aria-checked="false">Frage freigegeben<i aria-hidden="true"></i></button>
-  <div class="row" id="answerRow"><button class="ok" id="right">Richtig</button><button class="no" id="wrong">Falsch</button></div>
-  <button id="solve" hidden>Auflösen, niemand weiß es</button>
-  <button class="main" id="toBoard" hidden>Weiter zur Tafel</button>
-  <button id="undo" hidden>Rückgängig</button>
-  <div class="row" id="roundRow"><button id="reset">Frage zurücksetzen</button><button id="next">Neue Runde</button></div>
   <section class="card" id="orderCard"><h2>Reihenfolge</h2><ol id="order"></ol></section>
   <section class="card"><h2 id="playersHead">Mitspieler</h2><ul id="players"></ul></section>
-  <button id="stopRound" hidden>Runde vorzeitig beenden</button>
-  <button id="restartRound" hidden>Runde neu beginnen</button>
-  <button id="resetSession" hidden>Gesamtstand zurücksetzen</button>
-  <button id="resetGame">Spiel zurücksetzen</button>
-  <button class="link" id="endBtn">Spiel beenden</button>
+  <footer id="dock">
+    <div class="row" id="answerRow"><button class="no" id="wrong">Falsch</button><button class="ok" id="right">Richtig</button></div>
+    <div class="row"><button id="open" role="switch" aria-checked="false">Freigegeben<i aria-hidden="true"></i></button><button id="solve" hidden>Auflösen</button></div>
+    <div class="row" id="roundRow"><button id="reset">Frage zurücksetzen</button><button id="next">Neue Runde</button></div>
+    <button class="main" id="toBoard" hidden>Weiter zur Tafel</button>
+    <button class="main" id="startRound" hidden>Runde starten</button>
+  </footer>
+  <dialog id="menu" aria-label="Menü">
+    <button id="inviteBtn">Einladen: Code anzeigen</button>
+    <button id="restartRound" hidden>Runde neu beginnen</button>
+    <button id="stopRound" hidden>Runde vorzeitig beenden</button>
+    <button id="resetSession" hidden>Gesamtstand zurücksetzen</button>
+    <button id="resetGame">Spiel zurücksetzen</button>
+    <button class="danger" id="endBtn">Spiel beenden</button>
+    <button class="link" id="menuClose">Schließen</button>
+  </dialog>
 </main>
 
 <main id="edit" hidden>
-  <div class="row top"><h1>Fragen</h1><button class="link" id="editDone">Fertig</button></div>
+  <header class="bar"><h2>Fragen</h2><button class="main small" id="editDone">Fertig</button></header>
   <p id="editCount"></p>
+  <div class="row"><button id="editImport">Datei laden</button><button id="editExport">Als Datei sichern</button></div>
+  <input type="file" id="editFile" accept=".json,application/json" hidden>
   <p class="msg" id="editMsg" role="status"></p>
   <div id="editTabs"></div>
   <label>Name der Kategorie<input id="catName" maxlength="30" autocomplete="off"></label>
   <div id="editQuestions"></div>
-  <p>Alles wird sofort gespeichert, aber nur auf diesem Gerät. Mit einer Datei bringst du die Fragen auf ein anderes.</p>
-  <div class="row"><button id="editExport">Als Datei sichern</button><button id="editImport">Datei laden</button></div>
-  <input type="file" id="editFile" accept=".json,application/json" hidden>
-  <button class="link" id="editClear">Alle Fragen löschen</button>
+  <p class="note">Alles wird sofort gespeichert, aber nur auf diesem Gerät. Mit einer Datei bringst du die Fragen auf ein anderes.</p>
+  <button class="danger" id="editClear">Alle Fragen löschen</button>
 </main>
 
 <main id="view" hidden>
@@ -96,15 +97,14 @@
 </main>
 
 <main id="play" hidden>
-  <div class="row top"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></div>
-  <p>Punkte: <b id="score">0</b></p>
-  <p id="session" hidden></p>
+  <header class="bar"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></header>
+  <div id="points"><p>Punkte: <b id="score">0</b></p><p id="session" hidden></p></div>
   <div id="status" aria-live="polite"></div>
   <div id="pad"><button id="buzz" disabled>BUZZ</button><div id="place" hidden></div></div>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

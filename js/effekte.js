@@ -72,7 +72,7 @@ export function confetti() {
   c.setAttribute('aria-hidden', 'true');
   document.body.append(c);
   const w = c.width = innerWidth, h = c.height = innerHeight, size = Math.max(8, Math.min(w, h) / 60);
-  const colors = ['#d0201a', '#1257d6', '#1a7f37', '#7b2fc4', '#ff6fb5', '#1fd0c8', '#fff'];
+  const colors = ['#08d9d6', '#ff2e63', '#f8f32b', '#b79cff', '#ffa94d', '#f4f4f4'];
   const bits = Array.from({length: 170}, (_, i) => ({x: Math.random() * w, y: -Math.random() * h * 1.2 - size, v: h * (.22 + Math.random() * .2),
     sway: Math.random() * 6, turn: Math.random() * 6, spin: 2 + Math.random() * 5, color: colors[i % colors.length]}));
   const start = performance.now();

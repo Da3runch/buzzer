@@ -1,9 +1,9 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=7';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=7';
-import {openEditor} from './editor.js?v=7';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled, loadQuestions, saveQuestions, newLobby, between} from './quiz.js?v=7';
-import {paint, freeColor, spin, ranking, winsText, drawPodium, confetti, stopConfetti} from './effekte.js?v=7';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=8';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=8';
+import {openEditor} from './editor.js?v=8';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled, loadQuestions, saveQuestions, newLobby, between} from './quiz.js?v=8';
+import {paint, freeColor, spin, ranking, winsText, drawPodium, confetti, stopConfetti} from './effekte.js?v=8';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -228,6 +228,7 @@ function restartRound() { // gleiche Fragen von vorn, der Gesamtstand davor blei
 /* ---------- Neue Fragen in derselben Sitzung ---------- */
 function hideFileMsg() { $('fileMsg').hidden = true; }
 function editInGame() {
+  stopConfetti();
   const h = H;
   hideFileMsg();
   openEditor(() => { if (H === h) { show('host'); render(); } });
@@ -279,7 +280,9 @@ function renderQuiz() {
   const end = phase === 'end';
   const pause = !!z && between(z); // vor der ersten und nach jeder Runde
   $('quizCard').hidden = !z || pause;
-  $('stage').hidden = end; $('open').hidden = pause; $('hostPodium').hidden = !end;
+  $('stage').hidden = end; $('open').hidden = pause || phase === 'solved'; $('startRound').hidden = !pause;
+  $('hostPodium').hidden = !end;
+  $('host').dataset.phase = phase || 'plain'; // für die Reihenfolge der Karten in style.css
   $('prepCard').hidden = !pause; $('stopRound').hidden = $('restartRound').hidden = !z || pause;
   $('resetSession').hidden = !z || phase === 'lobby'; $('resetGame').hidden = !!z;
   $('playersHead').textContent = end ? 'Gesamtstand' : 'Mitspieler';
@@ -409,7 +412,14 @@ export function initHost() {
     if (changed) render(); else sendStates(); // regelmäßig, falls eine Nachricht verloren ging
   }, 2000);
 
-  $('inviteBtn').onclick = () => { $('invite').hidden = !$('invite').hidden; };
+  const menu = $('menu'), close = fn => () => { menu.close(); fn(); }; // Menü schließen, sobald die Aktion bestätigt ist
+  $('menuBtn').onclick = () => {
+    $('inviteBtn').textContent = $('invite').hidden ? 'Einladen: Code anzeigen' : 'Code ausblenden';
+    menu.showModal();
+  };
+  $('menuClose').onclick = () => menu.close();
+  menu.onclick = e => { if (e.target === menu) menu.close(); }; // neben das Menü getippt
+  $('inviteBtn').onclick = close(() => { $('invite').hidden = !$('invite').hidden; scrollTo(0, 0); });
   $('right').onclick = () => answer(true);
   $('wrong').onclick = () => answer(false);
   $('solve').onclick = () => { remember(); finish(null); };
@@ -423,18 +433,20 @@ export function initHost() {
   $('newFile').onclick = () => countFilled(loadQuestions()) ? ask() : file(); // ohne Rückfrage, wenn nichts verloren geht
   $('editInGame').onclick = editInGame;
   $('startRound').onclick = startNew;
-  twoTap($('restartRound'), 'Punkte dieser Runde löschen? Nochmal tippen', restartRound);
-  twoTap($('resetSession'), 'Gesamtstand löschen? Nochmal tippen', resetSession);
-  twoTap($('stopRound'), 'Wirklich beenden? Nochmal tippen', stopRound);
+  twoTap($('restartRound'), 'Punkte dieser Runde löschen? Nochmal tippen', close(restartRound));
+  twoTap($('resetSession'), 'Gesamtstand löschen? Nochmal tippen', close(resetSession));
+  twoTap($('stopRound'), 'Wirklich beenden? Nochmal tippen', close(stopRound));
   $('hostFile').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) loadNew(file); };
   $('next').onclick = newRound;
   $('reset').onclick = resetQuestion;
   $('open').onclick = () => { H.open = !H.open; saveHost(); render(); };
   twoTap($('resetGame'), 'Alle Punkte löschen? Nochmal tippen', () => {
+    menu.close();
     for (const p of H.players.values()) p.score = 0;
     H.round = 0; newRound(); scrollTo(0, 0);
   });
   twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
+    menu.close();
     stopRoll(); hideFileMsg(); stopConfetti();
     sendAll({t: 'end'});
     const link = H.link;

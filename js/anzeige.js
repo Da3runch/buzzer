@@ -1,8 +1,8 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=7';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=7';
-import {drawBoard} from './quiz.js?v=7';
-import {paint, winsText, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=7';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=8';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=8';
+import {drawBoard} from './quiz.js?v=8';
+import {paint, winsText, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=8';
 
 let V = null;
 
