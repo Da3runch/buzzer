@@ -1,6 +1,7 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=4';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=5';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
+import {paint, confetti, stopConfetti} from './effekte.js?v=5';
 
 let C = null;
 
@@ -52,8 +53,12 @@ function receive(m, at) {
     $('me').textContent = C.name; show('play');
   }
   const wasTurn = C.st && C.st.s === 'turn';
+  const wasEnd = C.st && C.st.rank;
   C.st = m = {...m, ...mine};
   if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
+  paint($('play'), m.col);
+  if (m.rank === 1 && !wasEnd) confetti();
+  if (!m.rank && wasEnd) stopConfetti(); // neue Runde
   if (m.s === 'turn' && !wasTurn && navigator.vibrate) navigator.vibrate([80, 60, 160]);
   drawPlay();
 }
@@ -62,8 +67,11 @@ function drawPlay() {
   if (!C || !C.joined) return;
   const s = C.st, ok = linked(), pressed = C.sent === s.key;
   $('score').textContent = s.score;
+  $('buzz').hidden = !!s.rank; $('place').hidden = !s.rank;
+  $('place').textContent = s.rank ? `${s.rank}.` : '';
   $('buzz').disabled = !ok || !s.open || s.s !== 'free' || pressed;
   $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
+    : s.rank ? (s.rank === 1 ? 'Gewonnen!' : `Platz ${s.rank} von ${s.of}`)
     : s.s === 'turn' ? 'Du bist dran!'
     : s.s === 'wrong' ? 'Leider falsch'
     : s.s === 'wait' ? `Platz ${s.pos}. ${s.cur} ist dran`
@@ -83,7 +91,7 @@ function press() {
 function quit(msg) {
   const link = C && C.link;
   toHost({t: 'bye'});
-  C = null; stayAwake(false);
+  C = null; stayAwake(false); stopConfetti();
   store.del('client2');
   if (link) link.close();
   document.body.classList.remove('turn'); $('play').classList.remove('turn');

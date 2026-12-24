@@ -16,6 +16,12 @@ export function loadQuestions() { try { return clean(JSON.parse(localStorage.get
 export function saveQuestions(data) { try { localStorage.setItem(KEY, JSON.stringify(data)); return true; } catch { return false; } }
 export const filled = q => !!(q.f.trim() && q.a.trim());
 export const countFilled = data => data.cats.reduce((n, cat) => n + cat.q.filter(filled).length, 0);
+// Liest eine Fragendatei, wirft einen Fehler, wenn sie nicht passt
+export async function readFile(file) {
+  const raw = JSON.parse(await file.text());
+  if (!raw || !Array.isArray(raw.cats)) throw new Error('Format');
+  return clean(raw);
+}
 
 /* ---------- Spielstand der Tafel ----------
    phase: board (Feld wählen), question (Frage läuft), solved (aufgelöst), end (alle Felder gespielt)

@@ -1,6 +1,6 @@
 // Editor: Kategorien, Fragen und Antworten eingeben, als Datei sichern und laden
-import {$, show, twoTap} from './main.js?v=4';
-import {VALUES, clean, countFilled, loadQuestions, saveQuestions} from './quiz.js?v=4';
+import {$, show, twoTap} from './main.js?v=5';
+import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=5';
 
 let data = null, tab = 0;
 
@@ -66,9 +66,7 @@ export function initEditor() {
     e.target.value = '';
     if (!file) return;
     try {
-      const raw = JSON.parse(await file.text());
-      if (!raw || !Array.isArray(raw.cats)) throw new Error('Format');
-      data = clean(raw); tab = 0; $('editMsg').textContent = 'Fragen geladen.';
+      data = await readFile(file); tab = 0; $('editMsg').textContent = 'Fragen geladen.';
       save(); draw();
     } catch { $('editMsg').textContent = 'Das ist keine gültige Fragendatei. Es wurde nichts geändert.'; }
   };

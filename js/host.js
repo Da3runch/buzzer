@@ -1,7 +1,8 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=4';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled} from './quiz.js?v=4';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=5';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, readFile, countFilled} from './quiz.js?v=5';
+import {paint, freeColor, spin, ranking, drawPodium, confetti, stopConfetti} from './effekte.js?v=5';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -33,8 +34,11 @@ export function startHost(saved, questions) {
     out: [], order: [], pending: [], timer: 0,
     views: new Map(), // verbundene Anzeigen
     pings: 0, sentAt: 0, sendTimer: 0, board: '', boardAt: 0, // offene Messungen, letzter Versand der Stände
-    quiz: saved ? saved.quiz || null : questions ? newQuiz(questions) : null, hist: []
+    quiz: saved ? saved.quiz || null : questions ? newQuiz(questions) : null, hist: [],
+    roll: null, party: false // laufende Zufallsauswahl, Siegerehrung schon gezeigt?
   };
+  for (const p of H.players.values()) if (!Number.isInteger(p.col)) p.col = freeColor(H.players.values());
+  closeNew();
   if (H.quiz) H.quiz.chooser = H.players.get(H.quiz.chooser) || null;
   if (saved) H.out = saved.out.map(id => H.players.get(id)).filter(Boolean);
   stayAwake(true);
@@ -43,7 +47,7 @@ export function startHost(saved, questions) {
 }
 function saveHost() {
   store.set('host2', {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id),
-    quiz: H.quiz && {...H.quiz, chooser: H.quiz.chooser && H.quiz.chooser.id}, players: [...H.players.values()].map(({id, name, score}) => ({id, name, score}))});
+    quiz: H.quiz && {...H.quiz, chooser: H.quiz.chooser && H.quiz.chooser.id}, players: [...H.players.values()].map(({id, name, score, col}) => ({id, name, score, col}))});
 }
 function drawInvite() {
   $('hostCode').textContent = H.code.slice(0, 5) + '-' + H.code.slice(5);
@@ -79,7 +83,7 @@ function hostReceive(m, at) {
     if (p && m.n <= p.n) return;
     if (!p) {
       // Getrennter Spieler gleichen Namens: Punkte behalten, neues Gerät übernehmen
-      p = [...H.players.values()].find(x => !x.conn && x.name.toLowerCase() === name.toLowerCase()) || {score: 0};
+      p = [...H.players.values()].find(x => !x.conn && x.name.toLowerCase() === name.toLowerCase()) || {score: 0, col: freeColor(H.players.values())};
       H.players.delete(p.id); p.id = id; H.players.set(id, p);
     }
     p.n = m.n; p.seen = at;
@@ -147,6 +151,7 @@ function remember() {
   if (H.hist.length > 60) H.hist.shift();
 }
 function undo() {
+  stopRoll();
   const s = H.hist.pop();
   if (!s) return;
   const here = p => [...H.players.values()].includes(p);
@@ -158,7 +163,7 @@ function undo() {
 }
 function pick(c, r) {
   const z = H.quiz;
-  if (z.phase !== 'board' || z.done.includes(c * 5 + r) || !filled(z.cats[c].q[r])) return;
+  if (H.roll || z.phase !== 'board' || z.done.includes(c * 5 + r) || !filled(z.cats[c].q[r])) return;
   remember();
   z.sel = {c, r, val: VALUES[r] * factor(z)}; z.phase = 'question'; z.result = null;
   H.out = []; H.round++; $('invite').hidden = true;
@@ -177,6 +182,48 @@ function toBoard() {
   z.phase = z.done.length >= total(z) ? 'end' : 'board'; z.sel = null;
   release();
 }
+// Zufällig unter den verbundenen Mitspielern auslosen, wer auswählt. Anzeige und Host zeigen dieselbe Auslosung.
+function rollChooser() {
+  const ps = [...H.players.values()].filter(p => p.conn), h = H;
+  if (H.roll || !ps.length) return;
+  const to = crypto.getRandomValues(new Uint32Array(1))[0] % ps.length;
+  H.roll = {id: rnd(6), now: ps[to], to, names: ps.map(p => ({name: p.name, col: p.col})), stop: null};
+  H.roll.stop = spin(ps, to, p => { if (H === h && H.roll) { H.roll.now = p; renderQuiz(); } }, () => {
+    if (H !== h || !H.roll) return;
+    H.roll = null; remember();
+    H.quiz.chooser = [...H.players.values()].includes(ps[to]) ? ps[to] : null; // inzwischen entfernt?
+    saveHost(); render();
+  });
+  render();
+}
+function stopRoll() { if (H && H.roll) { H.roll.stop(); H.roll = null; } }
+
+/* ---------- Neue Fragen in derselben Sitzung ---------- */
+let fresh = null; // geladene Fragen, die auf die Entscheidung über die Punkte warten
+function closeNew() { fresh = null; $('newCard').hidden = $('fileMsg').hidden = true; }
+async function loadNew(file) {
+  const h = H;
+  closeNew();
+  let data = null;
+  try { data = await readFile(file); } catch {}
+  if (H !== h || !H || !H.quiz) return;
+  const n = data ? countFilled(data) : 0;
+  if (!n) {
+    $('fileMsg').textContent = data ? 'In dieser Datei ist keine fertige Frage. Es wurde nichts geändert.' : 'Das ist keine gültige Fragendatei. Es wurde nichts geändert.';
+    $('fileMsg').hidden = false; return;
+  }
+  fresh = data;
+  $('newInfo').textContent = `${n} ${n === 1 ? 'Frage' : 'Fragen'}: ${data.cats.map(c => c.name.trim()).filter(Boolean).join(', ') || 'ohne Kategorienamen'}.`
+    + (H.quiz.phase === 'end' ? '' : ' Das laufende Quiz wird dabei beendet.');
+  $('newCard').hidden = false; $('newCard').scrollIntoView({block: 'center'});
+}
+function startNew(keep) {
+  if (!fresh) return;
+  stopRoll();
+  if (!keep) for (const p of H.players.values()) p.score = 0;
+  H.quiz = newQuiz(fresh); H.hist = []; H.round = 0;
+  closeNew(); newRound(); scrollTo(0, 0);
+}
 function answer(right) {
   const c = current(), z = H.quiz;
   if (!c) return;
@@ -188,11 +235,18 @@ function answer(right) {
 }
 function renderQuiz() {
   const z = H.quiz, phase = z ? z.phase : '';
-  $('quizCard').hidden = !z || phase === 'end';
+  const end = phase === 'end';
+  $('quizCard').hidden = !z || end;
+  $('stage').hidden = $('open').hidden = end; $('hostPodium').hidden = !end;
+  $('newFile').hidden = !z; $('newFile').classList.toggle('main', end);
+  if (end) drawPodium($('hostPodium'), [...H.players.values()]);
+  if (end && !H.party) confetti();
+  if (!end && H.party) stopConfetti();
+  H.party = end;
   $('answerRow').hidden = !!z && phase !== 'question';
   $('solve').hidden = phase !== 'question';
   $('toBoard').hidden = phase !== 'solved';
-  $('undo').hidden = !z; $('undo').disabled = !H.hist.length;
+  $('undo').hidden = !z; $('undo').disabled = !H.hist.length || !!H.roll;
   $('roundRow').hidden = !!z;
   $('host').classList.toggle('quiz', !!z);
   if (!z) return;
@@ -206,6 +260,7 @@ function renderQuiz() {
       $('chooser').replaceChildren(new Option('Noch offen', ''), ...ps.map(p => new Option(p.name, p.id)));
     }
     $('chooser').value = z.chooser ? z.chooser.id : '';
+    $('chooser').disabled = !!H.roll; $('random').disabled = !!H.roll || !ps.some(p => p.conn);
     $('hostDouble').hidden = factor(z) === 1;
     drawBoard($('hostBoard'), publicQuiz(z), pick);
   }
@@ -214,34 +269,35 @@ function renderQuiz() {
     $('hqText').textContent = q.f; $('hqAnswer').textContent = q.a;
   }
   if (cur) return;
-  const ps = [...H.players.values()], best = Math.max(...ps.map(p => p.score));
-  const [first, sub] = phase === 'board' ? (z.chooser ? [z.chooser.name, 'wählt ein Feld aus'] : ['Wer fängt an?', 'Lege unten fest, wer auswählt'])
-    : phase === 'solved' ? (z.result ? [z.result.name, `richtig, +${z.result.val} Punkte`] : ['Aufgelöst', 'Niemand wusste es'])
-    : phase === 'end' ? [ps.filter(p => p.score === best).map(p => p.name).join(' und ') || 'Ende', !ps.length ? '' : ps.filter(p => p.score === best).length > 1 ? 'haben gewonnen' : 'hat gewonnen'] : [];
+  const [first, sub] = phase === 'board' ? (H.roll ? [H.roll.now.name, 'Wer fängt an?'] : z.chooser ? [z.chooser.name, 'wählt ein Feld aus'] : ['Wer fängt an?', 'Lege unten fest, wer auswählt'])
+    : phase === 'solved' ? (z.result ? [z.result.name, `richtig, +${z.result.val} Punkte`] : ['Aufgelöst', 'Niemand wusste es']) : [];
+  $('stage').classList.toggle('hit', !!H.roll);
+  paint($('stage'), phase === 'board' ? (H.roll ? H.roll.now : z.chooser || {}).col : null);
   if (first) { $('first').textContent = first; $('sub').textContent = sub; }
   else if ($('sub').textContent === 'Starte eine neue Runde') $('sub').textContent = 'Tippe auf „Auflösen“';
 }
 function sendBoard() {
   if (!H.views.size || !H.link) return;
   const cur = current();
-  const board = {t: 'board', open: isOpen(), cur: cur ? cur.p.name : '', out: H.out.map(p => p.name),
-    players: [...H.players.values()].map(p => ({name: p.name, score: p.score, on: !!p.conn, ch: !!H.quiz && H.quiz.phase === 'board' && H.quiz.chooser === p})),
-    quiz: H.quiz && publicQuiz(H.quiz)}, same = JSON.stringify(board);
+  const board = {t: 'board', open: isOpen(), cur: cur ? cur.p.name : '', cc: cur ? cur.p.col : null, out: H.out.map(p => p.name),
+    players: [...H.players.values()].map(p => ({name: p.name, score: p.score, col: p.col, on: !!p.conn, ch: !!H.quiz && H.quiz.phase === 'board' && H.quiz.chooser === p})),
+    roll: H.roll && {id: H.roll.id, to: H.roll.to, names: H.roll.names}, quiz: H.quiz && publicQuiz(H.quiz)}, same = JSON.stringify(board);
   if (same === H.board && now() - H.boardAt < 1500) return; // unverändert: nur ab und zu wiederholen
   H.board = same; H.boardAt = now();
   H.link.send('d', board);
 }
 
-function item(text, info, cls) {
-  const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
-  b.textContent = text; s.textContent = info; li.className = cls; li.append(b, s);
+function item(text, info, cls, col) {
+  const li = document.createElement('li'), dot = document.createElement('i'), b = document.createElement('b'), s = document.createElement('span');
+  dot.className = 'dot'; paint(dot, col);
+  b.textContent = text; s.textContent = info; li.className = cls; li.append(dot, b, s);
   return li;
 }
 function render() {
   const cur = current(), ps = [...H.players.values()], online = ps.filter(p => p.conn).length;
   const left = ps.some(p => p.conn && !H.out.includes(p)); // darf noch jemand buzzern?
   $('roundLine').textContent = `Runde ${H.round}`;
-  $('stage').className = cur ? 'hit' : '';
+  $('stage').className = cur ? 'hit' : ''; paint($('stage'), cur && cur.p.col);
   $('first').textContent = cur ? cur.p.name : online ? (!left ? 'Alle falsch' : H.open ? 'Bereit' : 'Gesperrt') : 'Warte auf Mitspieler';
   $('sub').textContent = cur ? 'hat zuerst gebuzzert'
     : online && !left ? 'Starte eine neue Runde' : online && !H.open ? 'Gib die Frage frei, sobald gebuzzert werden darf'
@@ -250,10 +306,10 @@ function render() {
   $('right').disabled = $('wrong').disabled = !cur;
   $('orderCard').hidden = !H.order.length && !H.out.length;
   const t0 = H.order.length ? Math.min(...H.order.map(b => b.time)) : 0;
-  $('order').replaceChildren(...H.out.map(p => item(p.name, 'falsch', 'wrong')), ...H.order.map((b, i) =>
-    item(`${i + 1}. ${b.p.name}`, b.time === t0 ? '' : `+${((b.time - t0) / 1000).toFixed(2).replace('.', ',')} s`, '')));
+  $('order').replaceChildren(...H.out.map(p => item(p.name, 'falsch', 'wrong', p.col)), ...H.order.map((b, i) =>
+    item(`${i + 1}. ${b.p.name}`, b.time === t0 ? '' : `+${((b.time - t0) / 1000).toFixed(2).replace('.', ',')} s`, '', b.p.col)));
   $('players').replaceChildren(...ps.sort((a, b) => b.score - a.score).map(p => {
-    const li = item(p.name + (p.conn ? '' : ' (getrennt)'), `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`, p.conn ? '' : 'off');
+    const li = item(p.name + (p.conn ? '' : ' (getrennt)'), `${p.score} ${p.score === 1 ? 'Punkt' : 'Punkte'}`, p.conn ? '' : 'off', p.col);
     const x = document.createElement('button');
     x.textContent = '×'; x.setAttribute('aria-label', `${p.name} entfernen`);
     twoTap(x, '?', () => {
@@ -276,10 +332,10 @@ function sendStates() {
   const h = H, wait = H.sentAt + (H.pings ? 2 * GAP : GAP) - now(); // während der Messungen seltener
   if (wait > 0) { H.sendTimer = setTimeout(() => { h.sendTimer = 0; if (H === h) sendStates(); }, wait); return; }
   H.sentAt = now();
-  const cur = current(), to = {};
+  const cur = current(), to = {}, places = H.quiz && H.quiz.phase === 'end' ? ranking([...H.players.values()]) : null;
   for (const p of H.players.values()) if (p.conn) {
     const i = H.order.findIndex(b => b.p === p);
-    to[p.conn.id] = {score: p.score, s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1};
+    to[p.conn.id] = {score: p.score, col: p.col, rank: places ? places.find(x => x.id === p.id).rank : 0, of: H.players.size, s: H.out.includes(p) ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1};
   }
   // Eine Nachricht für alle, jedes Handy sucht sich seinen Eintrag heraus
   if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? cur.p.name : '', again: H.out.length > 0, open: isOpen(), to});
@@ -305,15 +361,23 @@ export function initHost() {
   $('toBoard').onclick = toBoard;
   $('undo').onclick = undo;
   $('chooser').onchange = e => { remember(); H.quiz.chooser = H.players.get(e.target.value) || null; saveHost(); render(); };
+  $('random').onclick = rollChooser;
+  $('newFile').onclick = () => $('hostFile').click();
+  $('hostFile').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) loadNew(file); };
+  $('newKeep').onclick = () => startNew(true);
+  $('newZero').onclick = () => startNew(false);
+  $('newCancel').onclick = closeNew;
   $('next').onclick = newRound;
   $('reset').onclick = resetQuestion;
   $('open').onclick = () => { H.open = !H.open; saveHost(); render(); };
   twoTap($('resetGame'), 'Alle Punkte löschen? Nochmal tippen', () => {
+    stopRoll(); closeNew();
     for (const p of H.players.values()) p.score = 0;
     if (H.quiz) { H.quiz = newQuiz(H.quiz); H.hist = []; }
     H.round = 0; newRound(); scrollTo(0, 0);
   });
   twoTap($('endBtn'), 'Wirklich beenden? Nochmal tippen', () => {
+    stopRoll(); closeNew(); stopConfetti();
     sendAll({t: 'end'});
     const link = H.link;
     if (link) setTimeout(() => { link.send('all', {t: 'end'}); link.close(); }, 700); // zur Sicherheit zweimal

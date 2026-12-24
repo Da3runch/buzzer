@@ -1,0 +1,95 @@
+// Spielerfarben, Zufallsauswahl, Treppchen und Konfetti (für Host, Anzeige und Buzzer)
+export const COLORS = 12; // so viele Farben .p0 bis .p11 stehen in style.css
+
+// Gibt einem Element die Farbe eines Spielers, ohne seine übrigen Klassen zu ändern
+export function paint(el, col) {
+  el.classList.remove(...[...el.classList].filter(c => /^p\d+$/.test(c)));
+  if (Number.isInteger(col)) el.classList.add(`p${col}`);
+}
+// Die am seltensten vergebene Farbe, bei Gleichstand die erste
+export function freeColor(players) {
+  const used = Array(COLORS).fill(0);
+  for (const p of players) if (Number.isInteger(p.col)) used[p.col]++;
+  return used.indexOf(Math.min(...used));
+}
+
+/* ---------- Zufallsauswahl ---------- */
+// Läuft durch die Liste, wird langsamer und endet bei target. Gibt eine Funktion zum Abbrechen zurück.
+export function spin(list, target, onStep, onEnd) {
+  const MS = 2600, STEPS = 24, start = performance.now();
+  let last = -1;
+  const timer = setInterval(() => {
+    const t = Math.min(1, (performance.now() - start) / MS), step = Math.floor(STEPS * (1 - (1 - t) ** 2));
+    if (step !== last) {
+      last = step;
+      onStep(list[(((target - STEPS + step) % list.length) + list.length) % list.length]);
+    }
+    if (t === 1) { clearInterval(timer); onEnd(); }
+  }, 40);
+  return () => clearInterval(timer);
+}
+
+/* ---------- Siegerehrung ---------- */
+// Sortiert nach Punkten. Bei Gleichstand gleicher Platz, der nächste wird übersprungen (1, 1, 3).
+export function ranking(players) {
+  return players.map(p => ({name: p.name, score: p.score, col: p.col, id: p.id, rank: 1 + players.filter(x => x.score > p.score).length}))
+    .sort((a, b) => a.rank - b.rank);
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  e.className = cls; e.textContent = text || '';
+  return e;
+}
+export function drawPodium(box, players) {
+  const list = ranking(players), sig = JSON.stringify(list);
+  if (box.dataset.sig === sig) return; // unverändert: Treppchen nicht nochmal hochfahren lassen
+  box.dataset.sig = sig;
+  const stairs = el('div', 'stairs'), rest = el('ol', 'rest');
+  for (const rank of [2, 1, 3]) {
+    const here = list.filter(p => p.rank === rank);
+    if (!here.length) continue;
+    const col = el('div', `step s${rank}`), names = el('div', 'names'), block = el('div', 'block');
+    names.append(...here.map(p => el('b', `p${p.col}`, p.name)));
+    block.append(el('strong', '', String(rank)), el('span', '', String(here[0].score)));
+    block.setAttribute('aria-label', `Platz ${rank}, ${here[0].score} Punkte`);
+    col.append(names, block); stairs.append(col);
+  }
+  rest.append(...list.filter(p => p.rank > 3).map(p => {
+    const li = el('li', '');
+    li.append(el('span', '', `${p.rank}.`), el('b', `p${p.col}`, p.name), el('span', '', String(p.score)));
+    return li;
+  }));
+  box.replaceChildren(stairs, rest);
+}
+
+let canvas = null;
+export function stopConfetti() { if (canvas) canvas.remove(); canvas = null; }
+export function confetti() {
+  stopConfetti();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; // wer Bewegung abschaltet, bekommt keine
+  const c = canvas = el('canvas', 'confetti'), g = c.getContext('2d');
+  c.setAttribute('aria-hidden', 'true');
+  document.body.append(c);
+  const w = c.width = innerWidth, h = c.height = innerHeight, size = Math.max(8, Math.min(w, h) / 60);
+  const colors = ['#d0201a', '#1257d6', '#1a7f37', '#7b2fc4', '#ff6fb5', '#1fd0c8', '#fff'];
+  const bits = Array.from({length: 170}, (_, i) => ({x: Math.random() * w, y: -Math.random() * h * 1.2 - size, v: h * (.22 + Math.random() * .2),
+    sway: Math.random() * 6, turn: Math.random() * 6, spin: 2 + Math.random() * 5, color: colors[i % colors.length]}));
+  const start = performance.now();
+  const frame = at => {
+    if (canvas !== c) return;
+    const t = (at - start) / 1000;
+    g.clearRect(0, 0, w, h);
+    let alive = false;
+    for (const b of bits) {
+      const y = b.y + b.v * t;
+      if (y > h + size) continue;
+      alive = true;
+      g.save();
+      g.translate(b.x + Math.sin(t * 2 + b.sway) * size * 2, y); g.rotate(b.turn + t * b.spin); g.scale(1, Math.cos(t * b.spin));
+      g.fillStyle = b.color; g.fillRect(-size / 2, -size / 3, size, size / 1.5);
+      g.restore();
+    }
+    if (alive) requestAnimationFrame(frame); else stopConfetti();
+  };
+  requestAnimationFrame(frame);
+}

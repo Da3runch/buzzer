@@ -2,14 +2,14 @@
 // host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
 // tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=4" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=5" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=4';
-import {initHost, startHost} from './host.js?v=4';
-import {initBuzzer, join} from './buzzer.js?v=4';
-import {initAnzeige, watch} from './anzeige.js?v=4';
-import {initEditor, openEditor} from './editor.js?v=4';
-import {countFilled, loadQuestions} from './quiz.js?v=4';
+import {CODE} from './verbindung.js?v=5';
+import {initHost, startHost} from './host.js?v=5';
+import {initBuzzer, join} from './buzzer.js?v=5';
+import {initAnzeige, watch} from './anzeige.js?v=5';
+import {initEditor, openEditor} from './editor.js?v=5';
+import {countFilled, loadQuestions} from './quiz.js?v=5';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);

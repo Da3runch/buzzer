@@ -1,12 +1,13 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=4';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=4';
-import {drawBoard} from './quiz.js?v=4';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=5';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=5';
+import {drawBoard} from './quiz.js?v=5';
+import {paint, spin, drawPodium, confetti, stopConfetti} from './effekte.js?v=5';
 
 let V = null;
 
 export function watch(code) {
-  V = {code, link: null, conn: '', seen: 0, tried: 0, n: {}, last: ''};
+  V = {code, link: null, conn: '', seen: 0, tried: 0, n: {}, last: '', m: null, roll: '', now: null, stop: null, party: false};
   $('homeMsg').textContent = 'Verbinde …';
   connect();
 }
@@ -38,7 +39,19 @@ function receive(m, at) {
   }
   V.seen = at; $('viewMsg').textContent = '';
   const {n, ...rest} = m, same = JSON.stringify(rest);
-  if (same !== V.last) { V.last = same; draw(m); }
+  if (same !== V.last) { V.last = same; update(m); }
+}
+// Läuft gerade eine Auslosung, wartet der neue Stand, bis sie zu Ende ist
+function update(m) {
+  const v = V;
+  V.m = m;
+  if (V.stop && (!m.quiz || m.quiz.phase !== 'board' || (!m.roll && !m.players.some(p => p.ch)))) { V.stop(); V.stop = null; } // der Host hat sie abgebrochen
+  if (m.roll && m.roll.id !== V.roll) {
+    if (V.stop) V.stop();
+    V.roll = m.roll.id;
+    V.stop = spin(m.roll.names, m.roll.to, p => { if (V === v) { V.now = p; draw(V.m); } }, () => { if (V === v) { V.stop = null; draw(V.m); } });
+  }
+  if (!V.stop) draw(m);
 }
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -49,7 +62,13 @@ function draw(m) {
   const z = m.quiz, asking = !!z && (z.phase === 'question' || z.phase === 'solved');
   $('viewBoard').hidden = !z || z.phase !== 'board';
   $('viewQuestion').hidden = !asking;
-  $('viewPlain').hidden = !!z && z.phase !== 'end';
+  const end = !!z && z.phase === 'end', roll = V.stop || m.roll ? V.now : null; // roll: Name, auf dem die Auslosung steht
+  $('viewPlain').hidden = !!z;
+  $('viewPodium').hidden = !end; $('viewPlayers').hidden = end;
+  if (end) drawPodium($('viewPodium'), m.players);
+  if (end && !V.party) confetti();
+  if (!end && V.party) stopConfetti();
+  V.party = end;
   $('viewDouble').hidden = !z || z.phase !== 'board' || z.fac === 1;
   if (z && z.phase === 'board') drawBoard($('viewBoard'), z);
   if (asking) {
@@ -61,19 +80,18 @@ function draw(m) {
     $('vqAnswer').textContent = z.a;
   }
   // Zeile für den Buzzer
-  const solved = asking && z.phase === 'solved', chooser = m.players.find(p => p.ch);
-  $('viewBuzz').className = m.cur ? 'hit' : solved && z.result ? 'good' : '';
+  const solved = asking && z.phase === 'solved', chooser = roll || m.players.find(p => p.ch);
+  $('viewBuzz').className = m.cur || (z && z.phase === 'board' && chooser) ? 'hit' : solved && z.result ? 'good' : '';
+  paint($('viewBuzz'), m.cur ? m.cc : z && z.phase === 'board' && chooser ? chooser.col : null);
   $('viewBuzz').textContent = m.cur || (solved ? (z.result ? `${z.result.name} +${z.result.val}` : 'Niemand wusste es')
     : asking ? (m.open ? (m.out.length ? 'Neu buzzern!' : 'Buzzer frei') : 'Gleich geht’s los')
-    : z && z.phase === 'board' ? (chooser ? `${chooser.name} wählt aus` : 'Wer fängt an?') : '');
+    : z && z.phase === 'board' ? (roll ? roll.name : chooser ? `${chooser.name} wählt aus` : 'Wer fängt an?') : '');
   $('viewBuzz').hidden = !$('viewBuzz').textContent;
   if (!$('viewPlain').hidden) {
-    const best = Math.max(...m.players.map(p => p.score)), win = m.players.filter(p => p.score === best).map(p => p.name);
-    $('viewPlain').textContent = z ? (win.length ? `${win.join(' und ')} ${win.length > 1 ? 'gewinnen' : 'gewinnt'}!` : 'Ende')
-      : m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
+    $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
   }
   $('viewPlayers').replaceChildren(...m.players.map(p => {
-    const d = el('div', [m.cur === p.name ? 'cur' : '', p.ch ? 'ch' : '', p.on ? '' : 'off', m.out.includes(p.name) ? 'out' : ''].join(' '), '');
+    const d = el('div', [m.cur === p.name ? 'cur' : '', (roll ? roll.name === p.name && roll.col === p.col : p.ch) ? 'ch' : '', p.on ? '' : 'off', m.out.includes(p.name) ? 'out' : '', `p${p.col}`].join(' '), '');
     d.append(el('b', '', p.name), el('span', '', p.score));
     return d;
   }));
@@ -81,7 +99,8 @@ function draw(m) {
 function quit(msg) {
   const link = V && V.link;
   toHost({t: 'bye'});
-  V = null; stayAwake(false); store.del('view2');
+  if (V && V.stop) V.stop();
+  V = null; stayAwake(false); stopConfetti(); store.del('view2');
   if (link) link.close();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('homeMsg').textContent = msg || '';
