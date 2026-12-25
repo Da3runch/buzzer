@@ -1,10 +1,10 @@
 // Host: Spielregeln, Reihenfolge, Punkte und Anzeige auf dem Host-Handy
-import {DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=10';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
-import {openEditor} from './editor.js?v=10';
-import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, countFilled, loadQuestions, loadFiles, chooseQuiz, fillQuizSelect, markPlayed, newLobby, between} from './quiz.js?v=10';
-import {COLORS, paint, rarest, drawQr, countdown, spin, ranking, winsText, drawPodium, drawStats, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
-import {TONES, unlockAudio, playSound} from './toene.js?v=10';
+import {CODE, DEAD, PATIENCE, now, rnd, secrets, openLink} from './verbindung.js?v=11';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=11';
+import {openEditor} from './editor.js?v=11';
+import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, countFilled, loadQuestions, loadFiles, chooseQuiz, fillQuizSelect, setPlayed, newLobby, between} from './quiz.js?v=11';
+import {COLORS, paint, rarest, drawQr, countdown, spin, ranking, winsText, drawPodium, drawStats, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=11';
+import {TONES, unlockAudio, playSound} from './toene.js?v=11';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -41,12 +41,41 @@ export function startHost(saved, quiz) {
   if (saved) H.out = saved.out.map(id => H.players.get(id)).filter(Boolean);
   stayAwake(true);
   $('invite').hidden = false;
+  holdLock(H);
   show('host'); drawInvite(); openHost(); render();
 }
+
+/* ---------- Letzte Sitzung ----------
+   sessionStorage übersteht nur das Neuladen. Die Kopie in localStorage übersteht auch einen geschlossenen Tab
+   und lässt sich von der Startseite aus fortsetzen. */
+const LAST = 'host-sitzung', KEEP = 24 * 3600 * 1000; // ms, danach wird sie nicht mehr angeboten
+export function lastSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LAST));
+    return s && CODE.test(s.code) && Array.isArray(s.players) && Date.now() - s.at < KEEP ? s : null;
+  } catch { return null; }
+}
+function forgetLast(code) { const s = lastSession(); if (s && s.code === code) try { localStorage.removeItem(LAST); } catch {} }
+// Solange ein Tab das Spiel leitet, hält er eine Sperre. So kann kein zweiter Tab dieselbe Sitzung leiten.
+const lockName = code => 'buzzer-host-' + code;
+function holdLock(h) {
+  if (navigator.locks) navigator.locks.request(lockName(h.code), () => new Promise(free => { if (H === h) h.unlock = free; else free(); })).catch(() => {});
+}
+export async function resumeLast() {
+  const s = lastSession();
+  if (!s) return 'Es gibt keine Sitzung zum Fortsetzen.';
+  const busy = navigator.locks && (await navigator.locks.query()).held.some(l => l.name === lockName(s.code));
+  if (busy) return 'Diese Sitzung läuft noch in einem anderen Tab.';
+  if (!H) startHost(s);
+  return '';
+}
 function saveHost() {
-  store.set('host2', {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id), limit: H.limit, teamN: H.teamN, teams: H.teams,
+  const data = {code: H.code, round: H.round, key: H.key, open: H.open, out: H.out.map(p => p.id), limit: H.limit, teamN: H.teamN, teams: H.teams,
     quiz: H.quiz && {...H.quiz, chooser: H.quiz.chooser && H.quiz.chooser.id},
-    players: [...H.players.values()].map(({id, name, score, col, total, wins, snd, team, st}) => ({id, name, score, col, total, wins, snd, team, st}))});
+    players: [...H.players.values()].map(({id, name, score, col, total, wins, snd, team, st}) => ({id, name, score, col, total, wins, snd, team, st}))};
+  store.set('host2', data);
+  // Erst ab dem ersten Mitspieler, damit eine versehentlich neu geöffnete Sitzung die alte nicht überschreibt
+  if (H.players.size) try { localStorage.setItem(LAST, JSON.stringify({...data, at: Date.now()})); } catch {}
 }
 function drawInvite() {
   $('hostCode').textContent = H.code.slice(0, 5) + '-' + H.code.slice(5);
@@ -98,7 +127,9 @@ function mixTeams() {
   order.forEach(([, p], i) => { p.team = i % H.teamN; });
   saveHost(); render();
 }
+const canMove = () => H.quiz.phase !== 'question'; // während einer Frage nicht, sonst wandert die Sperre nach einer falschen Antwort mit
 function moveTeam(p) { // ins nächste Team
+  if (!canMove()) return;
   p.team = (p.team + 1) % H.teamN;
   if (H.quiz.chooser && !units().includes(H.quiz.chooser)) H.quiz.chooser = null; // altes Team ist jetzt leer
   saveHost(); render();
@@ -189,13 +220,15 @@ function settle() {
   const rest = [...H.order.slice(fixed), ...H.pending].sort((a, b) => a.time - b.time);
   H.order = [...H.order.slice(0, fixed), ...rest];
   H.pending = [];
-  if (!cur) {
-    const {p, audio} = current();
-    p.st.first++; $('invite').hidden = true;
-    H.time = H.limit ? {id: rnd(6), lim: H.limit, end: now() + H.limit * 1000} : null;
-    if (!audio) sound('tone', p.snd); // das Handy kann (noch) keinen Ton abspielen
-  }
+  if (!cur) startTurn();
   render();
+}
+function startTurn() { // die Person an erster Stelle ist jetzt dran
+  if (!current()) return; // wurde inzwischen entfernt
+  const {p, audio} = current();
+  p.st.first++; $('invite').hidden = true;
+  H.time = H.limit ? {id: rnd(6), lim: H.limit, end: now() + H.limit * 1000} : null;
+  if (!audio) sound('tone', p.snd); // das Handy kann (noch) keinen Ton abspielen
 }
 function release(order = []) { // Buzzer neu freigeben
   clearTimeout(H.timer);
@@ -219,7 +252,10 @@ function undo() {
   if (!s) return;
   const here = p => [...H.players.values()].includes(p);
   Object.assign(H.quiz, s.quiz);
-  if (H.quiz.phase !== 'end') H.quiz.counted = false;
+  if (H.quiz.phase !== 'end') {
+    H.quiz.counted = false;
+    if (H.quiz.marked) { setPlayed(H.quiz.src, false); H.quiz.marked = false; }
+  }
   if (H.quiz.chooser && !units().includes(H.quiz.chooser)) H.quiz.chooser = null;
   for (const [u, score] of s.scores) u.score = score;
   for (const [p, st] of s.stats) p.st = {...st};
@@ -245,9 +281,10 @@ function toBoard() {
   const z = H.quiz;
   remember();
   z.phase = z.done.length >= total(z) ? 'end' : 'board'; z.sel = null;
-  if (z.phase === 'end') markPlayed(z.src);
+  if (z.phase === 'end') markPlayed();
   release();
 }
+function markPlayed() { if (setPlayed(H.quiz.src, true)) H.quiz.marked = true; } // marked: "Rückgängig" darf das Häkchen wieder entfernen
 // Zufällig unter den verbundenen Mitspielern auslosen, wer auswählt. Anzeige und Host zeigen dieselbe Auslosung.
 function rollChooser() {
   const ps = units().filter(hasPhone), h = H;
@@ -360,8 +397,8 @@ function startNew() {
 }
 function stopRound() { // direkt zur Siegerehrung, "Rückgängig" führt zurück
   stopRoll(); remember();
+  if (H.quiz.done.length || H.quiz.sel) markPlayed(); // nur, wenn mindestens eine Frage zu sehen war
   H.quiz.phase = 'end'; H.quiz.sel = null; H.out = [];
-  markPlayed(H.quiz.src);
   release(); scrollTo(0, 0);
 }
 function renderPrep() {
@@ -464,9 +501,10 @@ function kickButton(p) {
   twoTap(x, '?', () => {
     send(p.conn, {t: 'kick'});
     p.conn = null;
+    const wasFirst = current() && current().p === p;
     H.players.delete(p.id);
     H.order = H.order.filter(b => b.p !== p); H.pending = H.pending.filter(b => b.p !== p); H.out = H.out.filter(x => x !== p);
-    if (!H.order.length) H.time = null;
+    if (wasFirst) { H.time = null; startTurn(); } // die nächste Person rückt nach
     if (H.quiz && !units().includes(H.quiz.chooser)) H.quiz.chooser = null;
     saveHost(); render();
   });
@@ -491,7 +529,7 @@ function unitRow(u, sum, pause) {
 }
 function memberRow(p) {
   const li = item(p.name + offline(p), '', p.conn ? 'member' : 'member off', null), b = document.createElement('button');
-  b.className = 'move'; b.textContent = 'Team wechseln'; b.onclick = () => moveTeam(p);
+  b.className = 'move'; b.textContent = 'Team wechseln'; b.onclick = () => moveTeam(p); b.hidden = !canMove();
   li.querySelector('.dot').remove(); li.querySelector('span').replaceWith(b); li.append(kickButton(p));
   return li;
 }
@@ -597,7 +635,7 @@ export function initHost() {
     sendAll({t: 'end'});
     const link = H.link;
     if (link) setTimeout(() => { link.send('all', {t: 'end'}); link.close(); }, 700); // zur Sicherheit zweimal
-    clearTimeout(H.timer); H = null; stayAwake(false); store.del('host2');
+    clearTimeout(H.timer); if (H.unlock) H.unlock(); forgetLast(H.code); H = null; stayAwake(false); store.del('host2');
     show('home');
   });
 }

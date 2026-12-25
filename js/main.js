@@ -2,13 +2,13 @@
 // host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
 // tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=10" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=11" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=10';
-import {initHost, startHost} from './host.js?v=10';
-import {initBuzzer, join} from './buzzer.js?v=10';
-import {initAnzeige, watch} from './anzeige.js?v=10';
-import {initEditor, openEditor} from './editor.js?v=10';
+import {CODE} from './verbindung.js?v=11';
+import {initHost, startHost, lastSession, resumeLast} from './host.js?v=11';
+import {initBuzzer, join} from './buzzer.js?v=11';
+import {initAnzeige, watch} from './anzeige.js?v=11';
+import {initEditor, openEditor} from './editor.js?v=11';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);
@@ -17,7 +17,15 @@ export const store = {
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); } catch {} }
 };
-export const show = id => { for (const m of ['home', 'host', 'play', 'edit', 'view']) $(m).hidden = m !== id; };
+export const show = id => {
+  for (const m of ['home', 'host', 'play', 'edit', 'view']) $(m).hidden = m !== id;
+  if (id === 'home') drawResume();
+};
+function drawResume() { // Angebot, die letzte Sitzung als Host fortzusetzen
+  const s = lastSession();
+  $('resume').hidden = !s;
+  if (s) $('resumeInfo').textContent = `Mit ${s.players.map(p => p.name).join(', ')}, zuletzt um ${new Date(s.at).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'})} Uhr`;
+}
 
 // Bildschirm anlassen (nur über HTTPS verfügbar)
 let awake = false;
@@ -47,6 +55,7 @@ initHost();
 initBuzzer();
 initAnzeige();
 initEditor();
+$('resumeBtn').onclick = async () => { if (libsOk()) $('homeMsg').textContent = await resumeLast(); };
 $('hostBtn').onclick = () => { if (libsOk()) startHost(); };
 $('editBtn').onclick = () => openEditor();
 $('quizBtn').onclick = () => { $('homeMsg').textContent = ''; if (libsOk()) startHost(null, true); }; // Fragen kommen erst in der Sitzung
@@ -70,6 +79,7 @@ const fromHash = () => {
 addEventListener('hashchange', fromHash);
 try { $('name').value = localStorage.getItem('buzzer-name') || ''; } catch {}
 const linkCode = fromHash(), oldHost = store.get('host2'), oldClient = store.get('client2'), oldView = store.get('view2');
+drawResume();
 if (oldHost && libsOk()) startHost(oldHost);                       // Host hat neu geladen
 else if (oldView && (!linkCode || linkCode === oldView.code) && libsOk()) watch(oldView.code);
 else if (oldClient && (!linkCode || linkCode === oldClient.code) && libsOk()) join(oldClient.code, oldClient.name, oldClient.id);

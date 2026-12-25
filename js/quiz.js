@@ -53,7 +53,12 @@ export function addQuiz(cats, title) {
 }
 export function chooseQuiz(id) { const all = read(); all.cur = id; write(all); }
 export function removeQuiz(id) { const all = read(); all.list = all.list.filter(q => q.id !== id); write(all); }
-export function markPlayed(id) { const all = read(), q = all.list.find(x => x.id === id); if (q) { q.played = true; write(all); } }
+export function setPlayed(id, on) { // gibt zurück, ob sich etwas geändert hat
+  const all = read(), q = all.list.find(x => x.id === id);
+  if (!q || q.played === on) return false;
+  q.played = on; write(all);
+  return true;
+}
 // Füllt ein Auswahlfeld mit der Sammlung, gespielte Quizze bekommen ein Häkchen
 export function fillQuizSelect(select) {
   const list = allQuizzes(), sig = JSON.stringify(list.map(q => [q.id, q.title, q.played, countFilled(q)]));

@@ -1,18 +1,29 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
-import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
-import {TONES, unlockAudio, audioReady, playTone} from './toene.js?v=10';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=11';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=11';
+import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=11';
+import {TONES, unlockAudio, audioReady, playTone} from './toene.js?v=11';
 
 let C = null;
 
 export function join(code, name, id) {
-  C = {code, name, id: id || rnd(16), link: null, conn: '', seen: 0, tried: 0, joined: false, st: null, sent: 0, at: 0, n: {}};
+  C = {code, name, id: id || knownId(code, name) || rnd(16), tab: rnd(8), link: null, conn: '', seen: 0, tried: 0, joined: false, st: null, sent: 0, at: 0, n: {}};
+  try { localStorage.setItem(ME, JSON.stringify({code, name, id: C.id, tab: C.tab})); } catch {}
   $('homeMsg').textContent = 'Verbinde …'; $('joinBtn').disabled = true;
   connect();
 }
+// Das Handy merkt sich, wer es im letzten Spiel war. Wer den QR-Code neu scannt, bekommt so seine Punkte wieder.
+const ME = 'buzzer-ich';
+const me = () => { try { return JSON.parse(localStorage.getItem(ME)) || {}; } catch { return {}; } };
+const knownId = (code, name) => { const m = me(); return m.code === code && String(m.name).toLowerCase() === name.toLowerCase() ? m.id : ''; };
+function moved() { // spielt dieselbe Person inzwischen in einem neueren Tab? Dann hier aufhören
+  const m = me();
+  if (m.id !== C.id || m.tab === C.tab) return false;
+  quit('Du spielst in einem anderen Tab weiter.');
+  return true;
+}
 const toHost = msg => { if (C && C.link) C.link.send('h', {...msg, f: C.conn}); };
-const hello = () => toHost({t: 'join', id: C.id, name: C.name});
+const hello = () => { if (!moved()) toHost({t: 'join', id: C.id, name: C.name}); };
 async function connect() {
   const c = C;
   c.tried = now();
@@ -137,7 +148,7 @@ export function initBuzzer() {
   $('joinForm').addEventListener('submit', unlockAudio);
   $('sound').onclick = () => { unlockAudio(); C.try = true; toHost({t: 'sound'}); };
   setInterval(() => {
-    if (!C) return;
+    if (!C || moved()) return;
     if (C.joined) {
       drawPlay();
       // Kam der Druck nicht an? Mit der ursprünglichen Zeit nochmal senden
