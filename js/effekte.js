@@ -1,5 +1,5 @@
 // Spielerfarben, QR-Code, Antwortzeit, Zufallsauswahl, Siegerehrung und Konfetti (für Host, Anzeige und Buzzer)
-import {now} from './verbindung.js?v=11';
+import {now} from './verbindung.js?v=12';
 export const COLORS = 12; // so viele Farben .p0 bis .p11 stehen in style.css
 
 // Gibt einem Element die Farbe eines Spielers, ohne seine übrigen Klassen zu ändern

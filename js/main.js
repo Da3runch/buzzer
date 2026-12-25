@@ -1,14 +1,15 @@
 // Start der App und gemeinsame Helfer.
-// host.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
+// host*.js, buzzer.js, anzeige.js und editor.js nutzen die Helfer von hier. Damit das trotz gegenseitigem Import klappt,
 // tun sie beim Laden selbst nichts, sondern erst in ihrer init-Funktion.
 //
-// Nach einer Änderung an CSS oder JS: alle "?v=11" in index.html und js/ gemeinsam hochzählen,
+// Nach einer Änderung an CSS oder JS: alle "?v=12" in index.html und js/ gemeinsam hochzählen,
 // sonst mischen Browser alte und neue Dateien.
-import {CODE} from './verbindung.js?v=11';
-import {initHost, startHost, lastSession, resumeLast} from './host.js?v=11';
-import {initBuzzer, join} from './buzzer.js?v=11';
-import {initAnzeige, watch} from './anzeige.js?v=11';
-import {initEditor, openEditor} from './editor.js?v=11';
+import {CODE} from './verbindung.js?v=12';
+import {initHost, startHost, resumeLast} from './host.js?v=12';
+import {lastSession} from './host-stand.js?v=12';
+import {initBuzzer, join} from './buzzer.js?v=12';
+import {initAnzeige, watch} from './anzeige.js?v=12';
+import {initEditor, openEditor} from './editor.js?v=12';
 
 /* ---------- Helfer ---------- */
 export const $ = id => document.getElementById(id);
