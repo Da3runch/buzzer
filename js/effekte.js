@@ -1,4 +1,5 @@
-// Spielerfarben, Zufallsauswahl, Treppchen und Konfetti (für Host, Anzeige und Buzzer)
+// Spielerfarben, QR-Code, Antwortzeit, Zufallsauswahl, Siegerehrung und Konfetti (für Host, Anzeige und Buzzer)
+import {now} from './verbindung.js?v=10';
 export const COLORS = 12; // so viele Farben .p0 bis .p11 stehen in style.css
 
 // Gibt einem Element die Farbe eines Spielers, ohne seine übrigen Klassen zu ändern
@@ -6,11 +7,43 @@ export function paint(el, col) {
   el.classList.remove(...[...el.classList].filter(c => /^p\d+$/.test(c)));
   if (Number.isInteger(col)) el.classList.add(`p${col}`);
 }
-// Die am seltensten vergebene Farbe, bei Gleichstand die erste
-export function freeColor(players) {
-  const used = Array(COLORS).fill(0);
-  for (const p of players) if (Number.isInteger(p.col)) used[p.col]++;
+// Die am seltensten vergebene Farbe (key: col) oder der seltenste Ton (key: snd), bei Gleichstand der erste
+export function rarest(players, key, count) {
+  const used = Array(count).fill(0);
+  for (const p of players) if (Number.isInteger(p[key])) used[p[key]]++;
   return used.indexOf(Math.min(...used));
+}
+
+export function drawQr(box, code) { // Link zum Mitspielen
+  if (box.dataset.code === code) return;
+  box.dataset.code = code;
+  const q = qrcode(0, 'M');
+  q.addData(location.href.split('#')[0] + '#' + code); q.make();
+  box.innerHTML = q.createSvgTag({cellSize: 6, margin: 12, scalable: true});
+}
+
+/* ---------- Antwortzeit ---------- */
+const clocks = new Map(); // Element -> {id, lim, end, onEnd}
+let ticking = 0;
+// t: {id, lim (Sekunden), end (Zeitpunkt)} oder nichts zum Ausblenden. Gleiche id: Uhr läuft weiter.
+export function countdown(box, t, onEnd) {
+  const old = clocks.get(box);
+  if (!t) { clocks.delete(box); box.hidden = true; return; }
+  if (old && old.id === t.id) { old.end = Math.min(old.end, t.end); return; } // die schnellste Nachricht ist die genaueste
+  clocks.set(box, {...t, onEnd}); box.hidden = false;
+  box.replaceChildren(el('b', '', ''), el('i', '', ''));
+  tick();
+  if (!ticking) ticking = setInterval(tick, 100);
+}
+function tick() {
+  if (!clocks.size) { clearInterval(ticking); ticking = 0; return; }
+  for (const [box, c] of clocks) {
+    const left = Math.max(0, c.end - now()), [num, bar] = box.children;
+    num.textContent = left ? Math.ceil(left / 1000) : 'Zeit um!';
+    bar.style.transform = `scaleX(${Math.min(1, left / c.lim / 1000)})`;
+    box.classList.toggle('low', left <= 3000); box.classList.toggle('over', !left);
+    if (!left && c.onEnd) { const f = c.onEnd; c.onEnd = null; f(); }
+  }
 }
 
 /* ---------- Zufallsauswahl ---------- */
@@ -61,6 +94,20 @@ export function drawPodium(box, players) {
     return li;
   }));
   box.replaceChildren(stairs, rest);
+}
+
+// Auszeichnungen der Runde: [{label, who: [{name, col}], info}]
+export function drawStats(box, list) {
+  const sig = JSON.stringify(list || []);
+  box.hidden = !list || !list.length;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(...(list || []).map(s => {
+    const d = el('div', ''), names = el('p', '');
+    names.append(...s.who.map(p => el('b', `p${p.col}`, p.name)));
+    d.append(el('small', '', s.label), names, el('span', '', s.info));
+    return d;
+  }));
 }
 
 let canvas = null;

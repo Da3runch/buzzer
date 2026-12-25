@@ -1,8 +1,8 @@
 // Anzeige für Fernseher oder Laptop: zeigt nur, was der Host schickt
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=9';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=9';
-import {drawBoard} from './quiz.js?v=9';
-import {paint, winsText, spin, drawPodium, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=9';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
+import {drawBoard} from './quiz.js?v=10';
+import {paint, drawQr, countdown, winsText, spin, drawPodium, drawStats, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
 
 let V = null;
 
@@ -35,10 +35,12 @@ function receive(m, at) {
   if ($('view').hidden) {
     store.set('view2', {code: V.code}); stayAwake(true);
     $('homeMsg').textContent = ''; show('view');
-    $('viewCode').textContent = V.code.slice(0, 5) + '-' + V.code.slice(5);
+    $('viewCode').textContent = $('viewBig').textContent = V.code.slice(0, 5) + '-' + V.code.slice(5);
+    drawQr($('viewQr'), V.code);
   }
   V.seen = at; $('viewMsg').textContent = '';
-  const {n, ...rest} = m, same = JSON.stringify(rest);
+  countdown($('viewTime'), m.time && {...m.time, end: at + m.left});
+  const {n, left, ...rest} = m, same = JSON.stringify(rest);
   if (same !== V.last) { V.last = same; update(m); }
 }
 // Läuft gerade eine Auslosung, wartet der neue Stand, bis sie zu Ende ist
@@ -66,6 +68,8 @@ function draw(m) {
   const lobby = !!z && z.phase === 'lobby';
   $('viewPlain').hidden = !!z && !lobby;
   $('viewPodium').hidden = !end; $('viewSum').hidden = !end;
+  $('viewInvite').hidden = !lobby && (!!z || m.players.length > 0); // Warteraum: groß zum Mitspielen einladen
+  drawStats($('viewStats'), end ? m.stats : null);
   watchDouble(V, z && z.phase === 'board' ? z.fac : 0);
   if (end) drawPodium($('viewPodium'), m.players);
   if (end && !V.party) confetti();
@@ -86,16 +90,18 @@ function draw(m) {
   $('viewBuzz').className = m.cur || (z && z.phase === 'board' && chooser) ? 'hit' : solved && z.result ? 'good' : '';
   paint($('viewBuzz'), m.cur ? m.cc : z && z.phase === 'board' && chooser ? chooser.col : null);
   $('viewBuzz').textContent = m.cur || (solved ? (z.result ? `${z.result.name} +${z.result.val}` : 'Niemand wusste es')
-    : asking ? (m.open ? (m.out.length ? 'Neu buzzern!' : 'Buzzer frei') : 'Gleich geht’s los')
+    : asking ? (m.open ? (m.again ? 'Neu buzzern!' : 'Buzzer frei') : 'Gleich geht’s los')
     : z && z.phase === 'board' ? (roll ? roll.name : chooser ? `${chooser.name} wählt aus` : 'Wer fängt an?') : '');
   $('viewBuzz').hidden = !$('viewBuzz').textContent;
   if (!$('viewPlain').hidden) {
-    $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : lobby ? 'Gleich geht’s los!' : m.open ? (m.out.length ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
+    $('viewPlain').className = $('viewInvite').hidden ? '' : 'small';
+    $('viewPlain').textContent = m.cur ? '' : !m.players.length ? 'Warte auf Mitspieler' : lobby ? 'Gleich geht’s los!' : m.open ? (m.again ? 'Neu buzzern!' : 'Bereit!') : 'Gesperrt';
   }
   $('viewPlayers').replaceChildren(...(end ? [...m.players].sort((a, b) => b.total - a.total) : m.players).map(p => {
-    const d = el('div', [m.cur === p.name ? 'cur' : '', (roll ? roll.name === p.name && roll.col === p.col : p.ch) ? 'ch' : '', p.on ? '' : 'off', m.out.includes(p.name) ? 'out' : '', `p${p.col}`].join(' '), '');
+    const d = el('div', [p.cur ? 'cur' : '', (roll ? roll.name === p.name && roll.col === p.col : p.ch) ? 'ch' : '', p.on ? '' : 'off', p.out ? 'out' : '', `p${p.col}`].join(' '), '');
     d.append(el('b', '', p.name), el('span', '', end ? p.total : p.score)); // nach der Runde zählt der Gesamtstand
     if (z) d.append(el('small', '', end ? winsText(p.wins) : `Gesamt ${p.total}, ${winsText(p.wins)}`));
+    if (p.who) d.append(el('small', 'who', p.who.join(', ')));
     return d;
   }));
 }
@@ -103,7 +109,7 @@ function quit(msg) {
   const link = V && V.link;
   toHost({t: 'bye'});
   if (V && V.stop) V.stop();
-  V = null; stayAwake(false); stopConfetti(); stopDouble(); store.del('view2');
+  V = null; stayAwake(false); stopConfetti(); stopDouble(); countdown($('viewTime'), null); store.del('view2');
   if (link) link.close();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('homeMsg').textContent = msg || '';

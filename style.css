@@ -55,10 +55,10 @@ form,.card{display:grid;gap:12px}
 #dock{position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:12px 16px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px;background:var(--deep);border-radius:22px 22px 0 0}
 #dock .row:not(:has(>:not([hidden]))){display:none}
 #answerRow button{min-height:62px;font-size:20px}
-#menu{border:0;padding:16px;width:min(100% - 24px,420px);background:var(--card);color:var(--ink);border-radius:22px}
-#menu[open]{display:grid;gap:10px}
-#menu::backdrop{background:#0b0d12b3}
-#menuClose{justify-self:center}
+dialog{border:0;padding:16px;width:min(100% - 24px,420px);background:var(--card);color:var(--ink);border-radius:22px}
+dialog[open]{display:grid;gap:10px}
+dialog::backdrop{background:#0b0d12b3}
+dialog .link{justify-self:center}
 #qr{background:#fff;border-radius:14px;padding:6px;width:min(100%,230px);margin:auto}
 #qr svg{display:block;width:100%;height:auto}
 #invite .note{text-align:center}
@@ -92,9 +92,9 @@ li button{flex:none;width:44px;min-height:44px;background:none;padding:0;font-si
 .r0{--d:0}.r1{--d:.07}.r2{--d:.14}.r3{--d:.21}.r4{--d:.28}
 .field.done,.field.done:disabled{background:var(--deep);color:#7c879b;opacity:.75}
 #hostPick,#hostQuestion{display:grid;gap:12px}
-#pickRow{align-items:end}
-#pickRow label{flex:1}
-#pickRow button{flex:none;width:auto}
+.pick{align-items:end}
+.pick label{flex:1}
+.pick button{flex:none;width:auto}
 #hqTag,#vqTag{justify-self:start;background:var(--c);color:var(--on);font-weight:800;border-radius:9px;padding:4px 12px}
 #hqText{font-size:21px;font-weight:700;line-height:1.3;overflow-wrap:anywhere;white-space:pre-line}
 #hqAnswer{color:var(--acc);overflow-wrap:anywhere}
@@ -205,3 +205,44 @@ body.turn{background:var(--green)}
 @media (prefers-reduced-motion:reduce){.ring{display:none}}
 @keyframes pop{from{transform:scale(.1) rotate(-14deg);opacity:0}}
 @keyframes turn{to{transform:rotate(1turn)}}
+
+/* Punkte ändern, Teams und Quiz-Sammlung */
+dialog h2{overflow-wrap:anywhere}
+li button.points{width:auto;min-height:44px;padding:2px 10px;background:var(--soft);color:var(--ink);font-size:16px;font-weight:600;text-align:right;border-radius:10px}
+li.member{min-height:44px;border:0;padding-left:30px}
+li.member b{font-weight:500}
+li button.move{width:auto;padding:0 8px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px}
+.check input{width:24px;min-height:24px;accent-color:var(--acc)}
+
+/* Antwortzeit */
+.time{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--deep);border-radius:12px;padding:4px 14px;font-size:22px}
+.time b{min-width:1.4em;text-align:center;white-space:nowrap}
+.time i{height:.5em;border-radius:1em;background:var(--acc);transform-origin:left;transition:transform .1s linear}
+.time.low{color:var(--yel)}
+.time.low i{background:var(--hot)}
+.time.over{grid-template-columns:1fr}
+.time.over i{display:none}
+#hostTime{margin-top:10px;width:min(76vw,420px)}
+#viewTime{font-size:clamp(24px,6vmin,84px);border-radius:2vmin;padding:.4vmin 2vmin}
+#sound{align-self:center;color:inherit}
+
+/* Statistik nach der Runde */
+.stats{display:grid;gap:12px}
+.stats>div{display:grid;gap:4px;align-content:start}
+#viewPodium{--h:24vh}
+.stats small,.stats span{color:var(--mut)}
+.stats p{display:flex;flex-wrap:wrap;gap:4px}
+.stats b{background:var(--p);color:var(--pt);border-radius:8px;padding:2px 10px;overflow-wrap:anywhere}
+#hostStats{grid-template-columns:1fr 1fr;font-size:15px}
+#viewStats{grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;gap:1vmin;font-size:clamp(13px,2.3vmin,30px)}
+#viewStats>div{background:var(--card);border-radius:1.4vmin;padding:1vmin;justify-items:center;align-content:start;text-align:center}
+#viewStats p{justify-content:center}
+
+/* Warteraum auf dem Fernseher */
+#viewInvite{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:5vmin;font-size:clamp(20px,4.6vmin,64px);font-weight:800}
+#viewQr{background:#fff;border-radius:2vmin;padding:1vmin;width:min(50vh,42vw);flex:none}
+#viewQr svg{display:block;width:100%;height:auto}
+#viewBig{font-size:1.7em;font-weight:900;letter-spacing:.04em;white-space:nowrap;color:var(--acc)}
+#viewPlain.small{flex:none;font-size:clamp(24px,5.4vmin,76px)}
+@media (max-aspect-ratio:1/1){#viewInvite{flex-direction:column;text-align:center}}

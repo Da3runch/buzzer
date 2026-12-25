@@ -1,7 +1,8 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
-import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=9';
-import {$, store, show, stayAwake, twoTap} from './main.js?v=9';
-import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=9';
+import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
+import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
+import {paint, countdown, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
+import {TONES, unlockAudio, playTone} from './toene.js?v=10';
 
 let C = null;
 
@@ -53,10 +54,12 @@ function receive(m, at) {
     $('me').textContent = C.name; show('play');
   }
   const wasTurn = C.st && C.st.s === 'turn';
-  const wasEnd = C.st && C.st.rank;
+  const wasEnd = C.st && C.st.rank, oldSound = C.st && C.st.snd;
   C.st = m = {...m, ...mine};
   if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
   paint($('play'), m.col);
+  countdown($('playTime'), m.time && {id: m.time.id, lim: m.time.lim, end: at + m.time.left});
+  if (C.try && m.snd !== oldSound) { C.try = false; playTone(m.snd); } // neuen Ton gleich vorspielen
   if (m.won && !wasEnd) confetti();
   if (!m.rank && wasEnd) stopConfetti(); // neue Runde
   if (watchDouble(C, m.fac)) vibrate([50, 50, 50, 50, 200]);
@@ -67,6 +70,9 @@ const linked = () => C.link && C.link.up && C.seen > 0 && now() - C.seen < DEAD;
 function drawPlay() {
   if (!C || !C.joined) return;
   const s = C.st, ok = linked(), pressed = C.sent === s.key;
+  $('me').textContent = s.team ? `${C.name}, ${s.team}` : C.name;
+  $('sound').textContent = `Dein Ton: ${(TONES[s.snd] || TONES[0])[0]} (ändern)`;
+  $('sound').style.visibility = s.rank || (s.open && s.total !== undefined) ? 'hidden' : ''; // während einer Frage nicht aus Versehen treffen
   $('score').textContent = s.score;
   $('session').hidden = s.total === undefined; // nur im Quiz
   $('session').textContent = s.total === undefined ? '' : `Gesamt ${s.total}, ${winsText(s.wins)}`;
@@ -77,7 +83,7 @@ function drawPlay() {
   $('status').textContent = !ok ? 'Verbindung weg, verbinde neu …'
     : s.rank ? (s.won ? 'Gewonnen!' : `Platz ${s.rank} von ${s.of}`)
     : s.s === 'turn' ? 'Du bist dran!'
-    : s.s === 'wrong' ? 'Leider falsch'
+    : s.s === 'wrong' ? (s.by ? `${s.by} lag falsch` : 'Leider falsch')
     : s.s === 'wait' ? `Platz ${s.pos}. ${s.cur} ist dran`
     : pressed ? 'Gedrückt!'
     : s.cur ? `${s.cur} ist dran` : !s.open ? 'Warte auf Freigabe' : s.again ? 'Neu buzzern!' : 'Bereit!';
@@ -99,7 +105,7 @@ function press() {
 function quit(msg) {
   const link = C && C.link;
   toHost({t: 'bye'});
-  C = null; stayAwake(false); stopConfetti(); stopDouble();
+  C = null; stayAwake(false); stopConfetti(); stopDouble(); countdown($('playTime'), null);
   store.del('client2');
   if (link) link.close();
   document.body.classList.remove('turn'); $('play').classList.remove('turn');
@@ -123,6 +129,7 @@ export function initBuzzer() {
   $('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
   $('play').addEventListener('contextmenu', e => e.preventDefault());
   twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());
+  $('sound').onclick = () => { unlockAudio(); C.try = true; toHost({t: 'sound'}); };
   setInterval(() => {
     if (!C) return;
     if (C.joined) {

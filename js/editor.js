@@ -1,21 +1,27 @@
 // Editor: Kategorien, Fragen und Antworten eingeben, als Datei sichern und laden
-import {$, show, twoTap} from './main.js?v=9';
-import {VALUES, clean, countFilled, loadQuestions, readFile, saveQuestions} from './quiz.js?v=9';
+import {$, show, twoTap} from './main.js?v=10';
+import {VALUES, addQuiz, chooseQuiz, countFilled, fillQuizSelect, isEmpty, loadFiles, loadQuestions, removeQuiz, saveQuestions, titleOf} from './quiz.js?v=10';
 
 let data = null, tab = 0, back = null; // back: wohin "Fertig" führt, sonst zur Startseite
 
 export function openEditor(onDone) {
   back = onDone || null;
   $('editDone').textContent = back ? 'Zurück zur Sitzung' : 'Fertig';
-  data = loadQuestions(); tab = 0;
   $('editMsg').textContent = '';
-  show('edit'); draw(); scrollTo(0, 0);
+  show('edit'); reload(); scrollTo(0, 0);
+}
+function reload(msg) { // das gewählte Quiz aus der Sammlung zeigen
+  data = loadQuestions(); tab = 0;
+  if (msg) $('editMsg').textContent = msg;
+  draw();
 }
 function save() {
-  if (!saveQuestions(data)) $('editMsg').textContent = 'Speichern hat nicht geklappt. Sichere die Fragen als Datei.';
+  $('editMsg').textContent = saveQuestions(data) ? '' : 'Speichern hat nicht geklappt. Sichere die Fragen als Datei.';
   progress();
 }
 function progress() {
+  fillQuizSelect($('editQuiz'));
+  $('editPick').hidden = !$('editQuiz').options.length;
   $('editCount').textContent = `${countFilled(data)} von 25 Fragen fertig`;
   [...$('editTabs').children].forEach((b, c) => {
     b.textContent = data.cats[c].name.trim() || `Kategorie ${c + 1}`;
@@ -37,6 +43,7 @@ function draw() {
     return b;
   }));
   const cat = data.cats[tab];
+  $('quizTitle').value = data.title; $('quizPlayed').checked = data.played;
   $('catName').value = cat.name;
   $('editQuestions').replaceChildren(...cat.q.map((q, r) => {
     const s = document.createElement('section'), h = document.createElement('h2');
@@ -46,33 +53,30 @@ function draw() {
   }));
   progress();
 }
-const empty = () => !data.cats.some(c => c.name.trim() || c.q.some(q => q.f.trim() || q.a.trim()));
 
 // Wird einmal von main.js aufgerufen
 export function initEditor() {
   $('catName').oninput = e => { data.cats[tab].name = e.target.value; save(); };
   $('editDone').onclick = () => { if (back) back(); else { $('homeMsg').textContent = ''; show('home'); } scrollTo(0, 0); };
+  $('editQuiz').onchange = e => { chooseQuiz(e.target.value); $('editMsg').textContent = ''; reload(); };
+  $('quizTitle').oninput = e => { data.title = e.target.value; save(); };
+  $('quizPlayed').onchange = e => { data.played = e.target.checked; save(); };
+  $('editNew').onclick = () => { // ein noch leeres Quiz nicht verdoppeln
+    if (data.id && isEmpty(data)) { $('editMsg').textContent = 'Dieses Quiz ist noch leer, schreib einfach los.'; return; }
+    addQuiz(); reload('Neues Quiz angelegt.');
+  };
   $('editExport').onclick = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: 'application/json'}));
-    a.download = 'quizfragen.json';
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({title: titleOf(data), cats: data.cats}, null, 1)], {type: 'application/json'}));
+    a.download = `${titleOf(data).replace(/[^\wäöüßÄÖÜ -]/g, '').trim() || 'quizfragen'}.json`;
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
-  const pick = () => $('editFile').click();
-  twoTap($('editImport'), 'Ersetzt alle Fragen. Nochmal tippen', pick);
-  const ask = $('editImport').onclick;
-  $('editImport').onclick = () => empty() ? pick() : ask(); // ohne Rückfrage, wenn nichts verloren geht
+  $('editImport').onclick = () => $('editFile').click();
   $('editFile').onchange = async e => {
-    const file = e.target.files[0];
+    const files = [...e.target.files];
     e.target.value = '';
-    if (!file) return;
-    try {
-      data = await readFile(file); tab = 0; $('editMsg').textContent = 'Fragen geladen.';
-      save(); draw();
-    } catch { $('editMsg').textContent = 'Das ist keine gültige Fragendatei. Es wurde nichts geändert.'; }
+    if (files.length) reload(await loadFiles(files));
   };
-  twoTap($('editClear'), 'Wirklich alles löschen? Nochmal tippen', () => {
-    data = clean(); tab = 0; $('editMsg').textContent = 'Alle Fragen gelöscht.'; save(); draw();
-  });
+  twoTap($('editClear'), 'Wirklich löschen? Nochmal tippen', () => { removeQuiz(data.id); reload('Quiz gelöscht.'); });
 }

@@ -5,7 +5,7 @@
 <title>Buzzer</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#252a34">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <main id="home">
@@ -34,22 +34,27 @@
     <p class="note">QR-Code scannen oder Code eingeben</p>
   </section>
   <section class="card podium" id="hostPodium" hidden></section>
+  <section class="card stats" id="hostStats" hidden></section>
   <section class="card" id="prepCard" hidden>
-    <h2>Fragen für die nächste Runde</h2>
+    <h2>Nächste Runde</h2>
+    <label id="prepPick">Quiz<select id="prepQuiz"></select></label>
     <p id="prepInfo"></p>
-    <div class="row"><button id="editInGame">Fragen bearbeiten</button><button id="newFile">Datei laden</button></div>
-    <input type="file" id="hostFile" accept=".json,application/json" hidden>
+    <div class="row"><button id="editInGame">Fragen bearbeiten</button><button id="newFile">Dateien laden</button></div>
+    <input type="file" id="hostFile" accept=".json,application/json" multiple hidden>
     <p class="msg" id="fileMsg" role="alert" hidden></p>
+  </section>
+  <section class="card" id="teamCard" hidden>
+    <div class="row pick"><label>Wer spielt?<select id="teamSel"><option value="0">Jeder für sich</option><option value="2">2 Teams</option><option value="3">3 Teams</option><option value="4">4 Teams</option></select></label><button id="mix">Mischen</button></div>
   </section>
   <section class="card" id="quizCard" hidden>
     <div id="hostPick">
-      <div class="row" id="pickRow"><label>Wer wählt aus?<select id="chooser"></select></label><button id="random">Zufall</button></div>
+      <div class="row pick" id="pickRow"><label>Wer wählt aus?<select id="chooser"></select></label><button id="random">Zufall</button></div>
       <p class="msg" id="hostDouble">Ab jetzt doppelte Punkte!</p>
       <div class="board" id="hostBoard"></div>
     </div>
     <div id="hostQuestion"><p id="hqTag"></p><p id="hqText"></p><p>Antwort: <b id="hqAnswer"></b></p></div>
   </section>
-  <section id="stage" aria-live="assertive"><div id="first"></div><p id="sub"></p></section>
+  <section id="stage" aria-live="assertive"><div id="first"></div><p id="sub"></p><div class="time" id="hostTime" aria-hidden="true" hidden></div></section>
   <section class="card" id="orderCard"><h2>Reihenfolge</h2><ol id="order"></ol></section>
   <section class="card"><h2 id="playersHead">Mitspieler</h2><ul id="players"></ul></section>
   <footer id="dock">
@@ -59,7 +64,15 @@
     <button class="main" id="toBoard" hidden>Weiter zur Tafel</button>
     <button class="main" id="startRound" hidden>Runde starten</button>
   </footer>
+  <dialog id="scoreDlg" aria-labelledby="scoreName">
+    <h2 id="scoreName"></h2>
+    <label>Punkte dieser Runde<input id="scoreIn" type="number" step="1"></label>
+    <div class="row"><button id="scoreMinus"></button><button id="scorePlus"></button></div>
+    <button class="main" id="scoreSave">Übernehmen</button>
+    <button class="link" id="scoreClose">Abbrechen</button>
+  </dialog>
   <dialog id="menu" aria-label="Menü">
+    <label>Antwortzeit nach dem Buzzern<select id="limit"><option value="0">Aus</option><option value="5">5 Sekunden</option><option value="10">10 Sekunden</option><option value="15">15 Sekunden</option><option value="20">20 Sekunden</option><option value="30">30 Sekunden</option></select></label>
     <button id="inviteBtn">Einladen: Code anzeigen</button>
     <button id="restartRound" hidden>Runde neu beginnen</button>
     <button id="stopRound" hidden>Runde vorzeitig beenden</button>
@@ -72,25 +85,32 @@
 
 <main id="edit" hidden>
   <header class="bar"><h2>Fragen</h2><button class="main small" id="editDone">Fertig</button></header>
-  <p id="editCount"></p>
-  <div class="row"><button id="editImport">Datei laden</button><button id="editExport">Als Datei sichern</button></div>
-  <input type="file" id="editFile" accept=".json,application/json" hidden>
+  <label id="editPick">Quiz auswählen<select id="editQuiz"></select></label>
+  <div class="row"><button id="editNew">Neues Quiz</button><button id="editImport">Dateien laden</button></div>
+  <input type="file" id="editFile" accept=".json,application/json" multiple hidden>
   <p class="msg" id="editMsg" role="status"></p>
+  <label>Name des Quiz<input id="quizTitle" maxlength="40" autocomplete="off"></label>
+  <label class="check"><input type="checkbox" id="quizPlayed">Schon gespielt</label>
+  <p id="editCount"></p>
   <div id="editTabs"></div>
   <label>Name der Kategorie<input id="catName" maxlength="30" autocomplete="off"></label>
   <div id="editQuestions"></div>
   <p class="note">Alles wird sofort gespeichert, aber nur auf diesem Gerät. Mit einer Datei bringst du die Fragen auf ein anderes.</p>
-  <button class="danger" id="editClear">Alle Fragen löschen</button>
+  <button id="editExport">Als Datei sichern</button>
+  <button class="danger" id="editClear">Dieses Quiz löschen</button>
 </main>
 
 <main id="view" hidden>
   <p class="msg" id="viewMsg" role="status"></p>
   <div class="board" id="viewBoard"></div>
   <div id="viewQuestion"><p id="vqTag"></p><p id="vqText"></p><p id="vqAnswer"></p></div>
+  <div id="viewInvite" hidden><div id="viewQr"></div><div><p>Scannen und mitspielen</p><b id="viewBig"></b></div></div>
   <div id="viewPlain"></div>
   <div class="podium" id="viewPodium" hidden></div>
+  <div class="stats" id="viewStats" hidden></div>
   <p id="viewDouble">Doppelte Punkte!</p>
   <div id="viewBuzz" aria-live="polite"></div>
+  <div class="time" id="viewTime" aria-hidden="true" hidden></div>
   <h2 id="viewSum" hidden>Gesamtstand</h2>
   <div id="viewPlayers"></div>
   <div class="row top" id="viewFoot"><span>Mitspielen mit Code <b id="viewCode"></b></span><span><button class="link" id="viewFull">Vollbild</button><button class="link" id="viewLeave">Schließen</button></span></div>
@@ -100,11 +120,13 @@
   <header class="bar"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></header>
   <div id="points"><p>Punkte: <b id="score">0</b></p><p id="session" hidden></p></div>
   <div id="status" aria-live="polite"></div>
+  <div class="time" id="playTime" aria-hidden="true" hidden></div>
   <div id="pad"><div id="press"><button id="buzz" disabled>BUZZ</button><label id="tap" aria-hidden="true" hidden><input type="checkbox" switch tabindex="-1"></label></div><div id="place" hidden></div></div>
+  <button class="link" id="sound"></button>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script type="module" src="js/main.js?v=9"></script>
+<script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>
