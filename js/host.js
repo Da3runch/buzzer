@@ -54,7 +54,7 @@ function drawInvite() {
 }
 
 /* ---------- Töne ----------
-   Spielt der Host oder die Anzeige. Hat gerade keine Anzeige Ton (nicht verbunden oder vom Browser gesperrt), springt der Host ein. */
+   Den Buzzer-Ton spielt das Handy der Person, die dran ist. Alle anderen Töne spielt der Host oder die Anzeige. Hat gerade keine Anzeige Ton (nicht verbunden oder vom Browser gesperrt), springt der Host ein. */
 function loadSoundAt() { try { return localStorage.getItem('ton-geraet') === 'view' ? 'view' : 'host'; } catch { return 'host'; } }
 const viewPlays = () => H.soundAt === 'view' && [...H.views.values()].some(v => v.audio);
 function sound(kind, i) {
@@ -165,7 +165,7 @@ function hostReceive(m, at) {
   }
   if (m.t === 'buzz' && isOpen() && m.k === H.key && !isOut(p)) {
     if ([...H.order, ...H.pending].some(b => b.p === p)) return;
-    H.pending.push({p, at, c: m.c, time: at});
+    H.pending.push({p, at, c: m.c, time: at, audio: !!m.audio});
     if (!H.timer) H.timer = setTimeout(settle, SETTLE);
   }
 }
@@ -190,10 +190,10 @@ function settle() {
   H.order = [...H.order.slice(0, fixed), ...rest];
   H.pending = [];
   if (!cur) {
-    const {p} = current();
+    const {p, audio} = current();
     p.st.first++; $('invite').hidden = true;
     H.time = H.limit ? {id: rnd(6), lim: H.limit, end: now() + H.limit * 1000} : null;
-    sound('tone', p.snd);
+    if (!audio) sound('tone', p.snd); // das Handy kann (noch) keinen Ton abspielen
   }
   render();
 }

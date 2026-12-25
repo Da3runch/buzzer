@@ -2,7 +2,7 @@
 import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
 import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
 import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
-import {TONES, unlockAudio, playTone} from './toene.js?v=10';
+import {TONES, unlockAudio, audioReady, playTone} from './toene.js?v=10';
 
 let C = null;
 
@@ -62,7 +62,11 @@ function receive(m, at) {
   if (m.won && !wasEnd) confetti();
   if (!m.rank && wasEnd) stopConfetti(); // neue Runde
   if (watchDouble(C, m.fac)) vibrate([50, 50, 50, 50, 200]);
-  if (m.s === 'turn' && !wasTurn) vibrate([80, 60, 160]);
+  if (m.s === 'turn' && !wasTurn) {
+    vibrate([80, 60, 160]);
+    if (C.canPlay) playTone(m.snd); // sonst spielt der Host oder die Anzeige den Ton
+    C.canPlay = false; // nach "Rückgängig" nicht nochmal
+  }
   drawPlay();
 }
 const linked = () => C.link && C.link.up && C.seen > 0 && now() - C.seen < DEAD;
@@ -93,8 +97,8 @@ function drawPlay() {
 const vibrate = pattern => { if (navigator.vibrate) navigator.vibrate(pattern); };
 function press() {
   if (!C || !C.st || $('buzz').disabled) return;
-  C.at = now();
-  toHost({t: 'buzz', c: C.at, k: C.st.key});
+  C.at = now(); C.canPlay = C.audio = audioReady();
+  toHost({t: 'buzz', c: C.at, k: C.st.key, audio: C.audio});
   C.sent = C.st.key;
   vibrate(90);
   const ring = document.createElement('i'); // Welle rund um den Buzzer
@@ -128,13 +132,16 @@ export function initBuzzer() {
   $('buzz').addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) press(); });
   $('play').addEventListener('contextmenu', e => e.preventDefault());
   twoTap($('leave'), 'Wirklich? Nochmal tippen', () => quit());
+  // Browser erlauben Ton erst nach einem Tippen. "Beitreten" genügt, nach einem Neuladen das erste Tippen.
+  for (const e of ['click', 'pointerup', 'touchend', 'keydown']) document.addEventListener(e, () => { if (C && !audioReady()) unlockAudio(); }, true);
+  $('joinForm').addEventListener('submit', unlockAudio);
   $('sound').onclick = () => { unlockAudio(); C.try = true; toHost({t: 'sound'}); };
   setInterval(() => {
     if (!C) return;
     if (C.joined) {
       drawPlay();
       // Kam der Druck nicht an? Mit der ursprünglichen Zeit nochmal senden
-      if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent});
+      if (linked() && C.st.s === 'free' && C.sent === C.st.key) toHost({t: 'buzz', c: C.at, k: C.sent, audio: C.audio});
       if (!linked()) hello(); // Leitung steht evtl. schon wieder: beim Host zurückmelden
       retry(PATIENCE);
     } else if (noGame(C.link) || now() - C.tried > PATIENCE + 5000) {

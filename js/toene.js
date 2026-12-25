@@ -1,4 +1,4 @@
-// Töne: ein eigener Buzzer-Ton pro Person, "Zeit um" und die Tonfolge bei doppelten Punkten
+// Töne: ein eigener Buzzer-Ton pro Person (spielt auf ihrem Handy), "Zeit um" und die Tonfolge bei doppelten Punkten
 let audio = null;
 // Browser erlauben Ton erst nach einem Tippen, deshalb bei jedem Tippen aufrufen
 export function unlockAudio() {
