@@ -37,5 +37,6 @@ function play(notes) {
   playOn(audio, notes);
 }
 export const playTone = i => play((TONES[i] || TONES[0])[1]);
-export const playTimeUp = () => play(TIME_UP);
-export const playDouble = () => play(DOUBLE);
+// kind: tone (Buzzer-Ton Nummer i), up (Zeit um) oder double (doppelte Punkte)
+export const playSound = (kind, i) => kind === 'up' ? play(TIME_UP) : kind === 'double' ? play(DOUBLE) : playTone(i);
+export const audioReady = () => !!audio && audio.state === 'running';

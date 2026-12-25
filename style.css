@@ -246,3 +246,4 @@ li button.move{width:auto;padding:0 8px;font-size:14px;font-weight:600;text-deco
 #viewBig{font-size:1.7em;font-weight:900;letter-spacing:.04em;white-space:nowrap;color:var(--acc)}
 #viewPlain.small{flex:none;font-size:clamp(24px,5.4vmin,76px)}
 @media (max-aspect-ratio:1/1){#viewInvite{flex-direction:column;text-align:center}}
+#viewSound{align-self:center;width:auto;padding:6px 24px}

@@ -1,7 +1,7 @@
 // Buzzer: Beitreten, Knopf drücken und Anzeige auf den Handys der Mitspieler
 import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
 import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
-import {paint, countdown, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
+import {paint, winsText, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
 import {TONES, unlockAudio, playTone} from './toene.js?v=10';
 
 let C = null;
@@ -58,7 +58,6 @@ function receive(m, at) {
   C.st = m = {...m, ...mine};
   if (!m.open && m.s === 'free') C.sent = 0; // nach der nächsten Freigabe wieder drücken können
   paint($('play'), m.col);
-  countdown($('playTime'), m.time && {id: m.time.id, lim: m.time.lim, end: at + m.time.left});
   if (C.try && m.snd !== oldSound) { C.try = false; playTone(m.snd); } // neuen Ton gleich vorspielen
   if (m.won && !wasEnd) confetti();
   if (!m.rank && wasEnd) stopConfetti(); // neue Runde
@@ -105,7 +104,7 @@ function press() {
 function quit(msg) {
   const link = C && C.link;
   toHost({t: 'bye'});
-  C = null; stayAwake(false); stopConfetti(); stopDouble(); countdown($('playTime'), null);
+  C = null; stayAwake(false); stopConfetti(); stopDouble();
   store.del('client2');
   if (link) link.close();
   document.body.classList.remove('turn'); $('play').classList.remove('turn');

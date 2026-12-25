@@ -2,6 +2,7 @@
 import {DEAD, PATIENCE, now, rnd, secrets, openLink, noGame} from './verbindung.js?v=10';
 import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
 import {drawBoard} from './quiz.js?v=10';
+import {unlockAudio, audioReady, playSound} from './toene.js?v=10';
 import {paint, drawQr, countdown, winsText, spin, drawPodium, drawStats, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
 
 let V = null;
@@ -11,6 +12,8 @@ export function watch(code) {
   $('homeMsg').textContent = 'Verbinde …';
   connect();
 }
+const watchMsg = () => ({t: 'watch', audio: audioReady()}); // der Host muss wissen, ob hier Ton möglich ist
+const drawSound = () => { if (V) $('viewSound').hidden = !V.m || V.m.snd !== 'view' || audioReady(); };
 const toHost = msg => { if (V && V.link) V.link.send('h', {...msg, f: V.conn}); };
 const linked = () => V.link && V.link.up && V.seen > 0 && now() - V.seen < DEAD;
 async function connect() {
@@ -21,7 +24,7 @@ async function connect() {
   if (v.link) v.link.close();
   v.conn = rnd(16);
   const link = v.link = openLink(sec, ['all', 'd'], {
-    up() { if (V === v && v.link === link) toHost({t: 'watch'}); },
+    up() { if (V === v && v.link === link) toHost(watchMsg()); },
     down() { if (V === v && v.link === link) v.seen = 0; },
     msg(m, at) { if (V === v && v.link === link) receive(m, at); }
   });
@@ -29,7 +32,7 @@ async function connect() {
 function receive(m, at) {
   if (m.n <= V.n[m.t]) return;
   V.n[m.t] = m.n;
-  if (m.t === 'hello') return toHost({t: 'watch'}); // Host ist (wieder) da
+  if (m.t === 'hello') return toHost(watchMsg()); // Host ist (wieder) da
   if (m.t === 'end') return quit('Der Host hat das Spiel beendet.');
   if (m.t !== 'board') return;
   if ($('view').hidden) {
@@ -39,9 +42,11 @@ function receive(m, at) {
     drawQr($('viewQr'), V.code);
   }
   V.seen = at; $('viewMsg').textContent = '';
+  if (m.sfx && m.sfx.id !== V.sfx) { V.sfx = m.sfx.id; playSound(m.sfx.kind, m.sfx.i); }
   countdown($('viewTime'), m.time && {...m.time, end: at + m.left});
   const {n, left, ...rest} = m, same = JSON.stringify(rest);
   if (same !== V.last) { V.last = same; update(m); }
+  drawSound();
 }
 // Läuft gerade eine Auslosung, wartet der neue Stand, bis sie zu Ende ist
 function update(m) {
@@ -118,6 +123,10 @@ function quit(msg) {
 
 // Wird einmal von main.js aufgerufen
 export function initAnzeige() {
+  // Browser erlauben Ton erst nach einem Tippen oder Tastendruck. Danach dem Host gleich Bescheid geben.
+  const wake = () => { if (V && !audioReady()) { unlockAudio(); setTimeout(() => { if (V) { drawSound(); toHost(watchMsg()); } }, 300); } };
+  document.addEventListener('click', wake);
+  document.addEventListener('keydown', wake);
   twoTap($('viewLeave'), 'Wirklich? Nochmal tippen', () => quit());
   $('viewFull').hidden = !document.documentElement.requestFullscreen;
   $('viewFull').onclick = () => {
@@ -128,7 +137,7 @@ export function initAnzeige() {
   addEventListener('online', () => retry(4000));
   setInterval(() => {
     if (!V) return;
-    toHost({t: 'watch'}); // Lebenszeichen, der Host schickt dann den Stand
+    toHost(watchMsg()); drawSound(); // Lebenszeichen, der Host schickt dann den Stand
     if ($('view').hidden) {
       if (noGame(V.link) || now() - V.tried > PATIENCE + 5000) quit(V.link && V.link.up ? 'Kein Spiel mit diesem Code gefunden. Prüfe den Code.' : 'Keine Verbindung zum Vermittlungsserver. Prüfe das Internet.');
     } else if (!linked()) { $('viewMsg').textContent = 'Verbindung weg, verbinde neu …'; retry(PATIENCE); }

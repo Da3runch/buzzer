@@ -73,6 +73,8 @@
   </dialog>
   <dialog id="menu" aria-label="Menü">
     <label>Antwortzeit nach dem Buzzern<select id="limit"><option value="0">Aus</option><option value="5">5 Sekunden</option><option value="10">10 Sekunden</option><option value="15">15 Sekunden</option><option value="20">20 Sekunden</option><option value="30">30 Sekunden</option></select></label>
+    <label>Töne kommen von<select id="soundAt"><option value="host">Host-Gerät</option><option value="view">Anzeige (Fernseher, Laptop)</option></select></label>
+    <p class="note" id="soundHint" hidden></p>
     <button id="inviteBtn">Einladen: Code anzeigen</button>
     <button id="restartRound" hidden>Runde neu beginnen</button>
     <button id="stopRound" hidden>Runde vorzeitig beenden</button>
@@ -102,6 +104,7 @@
 
 <main id="view" hidden>
   <p class="msg" id="viewMsg" role="status"></p>
+  <button class="main" id="viewSound" hidden>Ton einschalten</button>
   <div class="board" id="viewBoard"></div>
   <div id="viewQuestion"><p id="vqTag"></p><p id="vqText"></p><p id="vqAnswer"></p></div>
   <div id="viewInvite" hidden><div id="viewQr"></div><div><p>Scannen und mitspielen</p><b id="viewBig"></b></div></div>
@@ -120,7 +123,7 @@
   <header class="bar"><h2 id="me"></h2><button class="link" id="leave">Verlassen</button></header>
   <div id="points"><p>Punkte: <b id="score">0</b></p><p id="session" hidden></p></div>
   <div id="status" aria-live="polite"></div>
-  <div class="time" id="playTime" aria-hidden="true" hidden></div>
+
   <div id="pad"><div id="press"><button id="buzz" disabled>BUZZ</button><label id="tap" aria-hidden="true" hidden><input type="checkbox" switch tabindex="-1"></label></div><div id="place" hidden></div></div>
   <button class="link" id="sound"></button>
 </main>

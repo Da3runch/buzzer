@@ -4,7 +4,7 @@ import {$, store, show, stayAwake, twoTap} from './main.js?v=10';
 import {openEditor} from './editor.js?v=10';
 import {drawBoard, newQuiz, total, factor, question, catName, publicQuiz, VALUES, filled, countFilled, loadQuestions, loadFiles, chooseQuiz, fillQuizSelect, markPlayed, newLobby, between} from './quiz.js?v=10';
 import {COLORS, paint, rarest, drawQr, countdown, spin, ranking, winsText, drawPodium, drawStats, confetti, stopConfetti, watchDouble, stopDouble} from './effekte.js?v=10';
-import {TONES, unlockAudio, playTone, playTimeUp, playDouble} from './toene.js?v=10';
+import {TONES, unlockAudio, playSound} from './toene.js?v=10';
 
 const SETTLE = 600;                          // ms warten, bis die Reihenfolge feststeht (einzelne Signale brauchen bis zu 0,5 s)
 // Die Vermittlungsserver bremsen aus, wer mehr als etwa 10 Nachrichten pro Sekunde schickt. Der Host fasst deshalb zusammen.
@@ -27,6 +27,7 @@ export function startHost(saved, quiz) {
     roll: null, party: false, // laufende Zufallsauswahl, Siegerehrung schon gezeigt?
     limit: saved && Number.isInteger(saved.limit) ? saved.limit : quiz ? 10 : 0, // Antwortzeit in Sekunden, 0: aus
     time: null, openAt: 0,       // laufende Antwortzeit, Zeitpunkt der letzten Freigabe
+    soundAt: loadSoundAt(), sfx: null, // welches Gerät die Töne spielt (host oder view), letzter Ton für die Anzeige
     teamN: saved ? saved.teamN || 0 : 0, // Zahl der Teams, 0: jeder für sich
     teams: saved && saved.teams || TEAMS.map((name, i) => ({id: `team${i}`, name: `Team ${name}`, col: i, score: 0, total: 0, wins: 0}))
   };
@@ -50,6 +51,20 @@ function saveHost() {
 function drawInvite() {
   $('hostCode').textContent = H.code.slice(0, 5) + '-' + H.code.slice(5);
   drawQr($('qr'), H.code);
+}
+
+/* ---------- Töne ----------
+   Spielt der Host oder die Anzeige. Hat gerade keine Anzeige Ton (nicht verbunden oder vom Browser gesperrt), springt der Host ein. */
+function loadSoundAt() { try { return localStorage.getItem('ton-geraet') === 'view' ? 'view' : 'host'; } catch { return 'host'; } }
+const viewPlays = () => H.soundAt === 'view' && [...H.views.values()].some(v => v.audio);
+function sound(kind, i) {
+  if (!viewPlays()) return playSound(kind, i);
+  H.sfx = {id: rnd(6), kind, i, at: now()}; sendStates();
+}
+function drawSoundHint() {
+  $('soundAt').value = H.soundAt;
+  $('soundHint').hidden = H.soundAt !== 'view' || viewPlays();
+  $('soundHint').textContent = H.views.size ? 'Tippe an der Anzeige einmal auf „Ton einschalten“. Bis dahin spielt der Host.' : 'Keine Anzeige verbunden. Bis dahin spielt der Host.';
 }
 
 /* ---------- Teams ----------
@@ -108,7 +123,7 @@ function hostReceive(m, at) {
   if (typeof m.f !== 'string') return;
   if (m.t === 'watch') {
     if (!H.views.has(m.f)) H.board = ''; // neue Anzeige: Stand sofort schicken
-    H.views.set(m.f, at); sendStates(); return;
+    H.views.set(m.f, {seen: at, audio: !!m.audio}); drawSoundHint(); sendStates(); return;
   }
   if (m.t === 'join') {
     const id = String(m.id).slice(0, 40), name = String(m.name).trim().slice(0, 20) || 'Ohne Namen';
@@ -176,8 +191,9 @@ function settle() {
   H.pending = [];
   if (!cur) {
     const {p} = current();
-    p.st.first++; playTone(p.snd); $('invite').hidden = true;
+    p.st.first++; $('invite').hidden = true;
     H.time = H.limit ? {id: rnd(6), lim: H.limit, end: now() + H.limit * 1000} : null;
+    sound('tone', p.snd);
   }
   render();
 }
@@ -384,7 +400,7 @@ function renderQuiz() {
   if (end && !H.party) confetti();
   if (!end && H.party) stopConfetti();
   H.party = end;
-  if (watchDouble(H, boardFactor())) playDouble();
+  if (watchDouble(H, boardFactor())) sound('double');
   $('answerRow').hidden = !!z && phase !== 'question';
   $('solve').hidden = phase !== 'question';
   $('toBoard').hidden = phase !== 'solved';
@@ -427,6 +443,7 @@ function sendBoard() {
     players: units().map(u => ({name: u.name, score: u.score, col: u.col, on: hasPhone(u), ...(H.quiz && session(u)), ch: !!H.quiz && H.quiz.phase === 'board' && H.quiz.chooser === u,
       cur: !!cur && owner(cur.p) === u, out: H.out.some(p => owner(p) === u), ...(H.teamN && {who: members(u).map(p => p.name)})})),
     stats: H.quiz && H.quiz.phase === 'end' ? awards() : null, time: H.time && {id: H.time.id, lim: H.time.lim},
+    snd: H.soundAt, sfx: H.sfx && now() - H.sfx.at < 3000 ? H.sfx : null, // nur frische Töne, nach einer Störung nichts nachholen
     roll: H.roll && {id: H.roll.id, to: H.roll.to, names: H.roll.names}, quiz: H.quiz && publicQuiz(H.quiz)}, same = JSON.stringify(board);
   if (same === H.board && now() - H.boardAt < 1500) return; // unverändert: nur ab und zu wiederholen
   H.board = same; H.boardAt = now();
@@ -483,7 +500,7 @@ function render() {
   const left = ps.some(p => p.conn && !isOut(p)); // darf noch jemand buzzern?
   $('roundLine').textContent = `Runde ${H.round}`;
   $('stage').className = cur ? 'hit' : ''; paint($('stage'), cur && owner(cur.p).col);
-  countdown($('hostTime'), H.time, playTimeUp);
+  countdown($('hostTime'), H.time, () => sound('up'));
   $('first').textContent = cur ? cur.p.name : online ? (!left ? 'Alle falsch' : H.open ? 'Bereit' : 'Gesperrt') : 'Warte auf Mitspieler';
   $('sub').textContent = cur ? (H.teamN ? `${owner(cur.p).name}, hat zuerst gebuzzert` : 'hat zuerst gebuzzert')
     : online && !left ? 'Starte eine neue Runde' : online && !H.open ? 'Gib die Frage frei, sobald gebuzzert werden darf'
@@ -514,7 +531,7 @@ function sendStates() {
       ...(H.teamN && {team: u.name}), ...(wrong && wrong !== p && {by: wrong.name}), s: wrong ? 'wrong' : i < 0 ? 'free' : i ? 'wait' : 'turn', pos: i + 1};
   }
   // Eine Nachricht für alle, jedes Handy sucht sich seinen Eintrag heraus
-  if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? label(cur.p) : '', again: H.out.length > 0, open: isOpen(), fac: boardFactor(), time: H.time && {id: H.time.id, lim: H.time.lim, left: timeLeft()}, to});
+  if (Object.keys(to).length) sendAll({t: 'state', key: H.key, cur: cur ? label(cur.p) : '', again: H.out.length > 0, open: isOpen(), fac: boardFactor(), to});
   sendBoard();
 }
 // Knöpfe und Takt, wird einmal von main.js aufgerufen
@@ -525,14 +542,15 @@ export function initHost() {
     if (H.link && H.link.up && now() - H.echo > PATIENCE) return openHost(); // Leitung hängt, z. B. nach Bildschirmsperre
     let changed = false;
     for (const p of H.players.values()) if (p.conn && now() - p.seen > DEAD) { p.conn = null; changed = true; }
-    for (const [id, seen] of H.views) if (now() - seen > DEAD) H.views.delete(id);
+    for (const [id, v] of H.views) if (now() - v.seen > DEAD) H.views.delete(id);
+    drawSoundHint();
     sendAll({t: 'ping', h: now()});
     if (changed) render(); else sendStates(); // regelmäßig, falls eine Nachricht verloren ging
   }, 2000);
 
   const menu = $('menu'), close = fn => () => { menu.close(); fn(); }; // Menü schließen, sobald die Aktion bestätigt ist
   $('menuBtn').onclick = () => {
-    $('limit').value = H.limit;
+    $('limit').value = H.limit; drawSoundHint();
     $('inviteBtn').textContent = $('invite').hidden ? 'Einladen: Code anzeigen' : 'Code ausblenden';
     menu.showModal();
   };
@@ -546,6 +564,11 @@ export function initHost() {
   $('undo').onclick = undo;
   $('chooser').onchange = e => { remember(); H.quiz.chooser = units().find(u => u.id === e.target.value) || null; saveHost(); render(); };
   $('limit').onchange = e => { H.limit = Number(e.target.value); saveHost(); }; // gilt ab dem nächsten Buzzern
+  $('soundAt').onchange = e => {
+    H.soundAt = e.target.value;
+    try { localStorage.setItem('ton-geraet', H.soundAt); } catch {} // gilt auch fürs nächste Spiel
+    drawSoundHint(); sendStates();
+  };
   $('teamSel').onchange = e => setTeams(Number(e.target.value));
   $('mix').onclick = mixTeams;
   $('prepQuiz').onchange = e => { chooseQuiz(e.target.value); hideFileMsg(); render(); };
